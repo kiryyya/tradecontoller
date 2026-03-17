@@ -1,0 +1,140 @@
+import cors from 'cors'
+import dotenv from 'dotenv'
+import express from 'express'
+import path from 'path'
+import { fileURLToPath } from 'url'
+import { z } from 'zod'
+import { pool } from './db.js'
+
+dotenv.config()
+
+const app = express()
+const port = Number(process.env.PORT ?? 3001)
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = path.dirname(__filename)
+const distPath = path.resolve(__dirname, '../dist')
+const allowedListTypes = ['crypto', 'fonda']
+
+const createItemSchema = z.object({
+  pair: z.string().trim().min(2, 'Пара должна быть минимум 2 символа').max(40),
+  link: z.url('Некорректная ссылка').max(300),
+  exchange: z.string().trim().min(2, 'Укажите биржу').max(80),
+  listType: z.enum(allowedListTypes),
+})
+
+const updateCreatedAtSchema = z.object({
+  createdAt: z.iso.datetime('Некорректная дата'),
+})
+
+app.use(cors())
+app.use(express.json())
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true })
+})
+
+app.get('/api/items', async (req, res) => {
+  const searchQuery = typeof req.query.search === 'string' ? req.query.search.trim() : ''
+  const listTypeQueryRaw = typeof req.query.listType === 'string' ? req.query.listType.trim() : ''
+  const listTypeQuery = allowedListTypes.includes(listTypeQueryRaw)
+    ? listTypeQueryRaw
+    : allowedListTypes[0]
+
+  const conditions = []
+  const values = []
+
+  values.push(listTypeQuery)
+  conditions.push(`list_type = $${values.length}`)
+
+  if (searchQuery) {
+    values.push(`%${searchQuery}%`)
+    values.push(`%${searchQuery}%`)
+    conditions.push(`(pair ILIKE $${values.length - 1} OR exchange ILIKE $${values.length})`)
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
+  const query = `
+    SELECT id, pair, link, exchange, list_type, created_at
+    FROM items
+    ${whereClause}
+    ORDER BY created_at DESC, id DESC
+  `
+
+  try {
+    const result = await pool.query(query, values)
+    res.json(result.rows)
+  } catch (error) {
+    console.error('GET /api/items failed:', error)
+    res.status(500).json({ message: 'Не удалось получить список элементов' })
+  }
+})
+
+app.post('/api/items', async (req, res) => {
+  const parsed = createItemSchema.safeParse(req.body)
+
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  const { pair, link, exchange, listType } = parsed.data
+
+  try {
+    const result = await pool.query(
+      'INSERT INTO items (pair, link, exchange, list_type) VALUES ($1, $2, $3, $4) RETURNING id, pair, link, exchange, list_type, created_at',
+      [pair.toUpperCase(), link, exchange, listType],
+    )
+    return res.status(201).json(result.rows[0])
+  } catch (error) {
+    if (error?.code === '23505') {
+      return res.status(409).json({ message: 'Такая пара с этой ссылкой уже существует в выбранном списке' })
+    }
+    console.error('POST /api/items failed:', error)
+    return res.status(500).json({ message: 'Не удалось добавить элемент' })
+  }
+})
+
+app.patch('/api/items/:id', async (req, res) => {
+  const itemId = Number(req.params.id)
+
+  if (!Number.isInteger(itemId) || itemId <= 0) {
+    return res.status(400).json({ message: 'Некорректный идентификатор элемента' })
+  }
+
+  const parsed = updateCreatedAtSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации даты',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  try {
+    const result = await pool.query(
+      'UPDATE items SET created_at = $1 WHERE id = $2 RETURNING id, pair, link, exchange, list_type, created_at',
+      [parsed.data.createdAt, itemId],
+    )
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Элемент не найден' })
+    }
+
+    return res.json(result.rows[0])
+  } catch (error) {
+    console.error('PATCH /api/items/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось обновить дату создания' })
+})
+})
+
+app.use(express.static(distPath))
+
+app.get('*', (_req, res) => {
+  res.sendFile(path.join(distPath, 'index.html'))
+})
+
+app.listen(port, () => {
+  console.log(`API server is running at http://localhost:${port}`)
+})

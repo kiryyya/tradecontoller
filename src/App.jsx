@@ -1,0 +1,427 @@
+import { zodResolver } from '@hookform/resolvers/zod'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useForm } from 'react-hook-form'
+import { z } from 'zod'
+
+const fontColors = [
+  { label: 'Светло-серый', value: '#E5E7EB' },
+  { label: 'Ледяной', value: '#BFDBFE' },
+  { label: 'Мятный', value: '#A7F3D0' },
+  { label: 'Песочный', value: '#FDE68A' },
+  { label: 'Лавандовый', value: '#DDD6FE' },
+]
+const listTabs = [
+  { label: 'Крипта', value: 'crypto' },
+  { label: 'Фонда', value: 'fonda' },
+]
+const fontColorStorageKey = 'ui.fontColor'
+
+const itemSchema = z.object({
+  pair: z
+    .string()
+    .trim()
+    .min(2, 'Пара должна содержать минимум 2 символа')
+    .max(40, 'Пара слишком длинная'),
+  link: z.string().trim().url('Введите корректную ссылку'),
+  exchange: z
+    .string()
+    .trim()
+    .min(2, 'Биржа должна содержать минимум 2 символа')
+    .max(80, 'Название биржи слишком длинное'),
+  listType: z.enum(['crypto', 'fonda']),
+})
+
+function toDatetimeLocalValue(isoValue) {
+  const date = new Date(isoValue)
+  if (Number.isNaN(date.getTime())) {
+    return ''
+  }
+
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  const hours = String(date.getHours()).padStart(2, '0')
+  const minutes = String(date.getMinutes()).padStart(2, '0')
+
+  return `${year}-${month}-${day}T${hours}:${minutes}`
+}
+
+function App() {
+  const [items, setItems] = useState([])
+  const [dateDrafts, setDateDrafts] = useState({})
+  const [savingDateId, setSavingDateId] = useState(null)
+  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [apiError, setApiError] = useState('')
+  const [activeTab, setActiveTab] = useState('crypto')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [searchDraft, setSearchDraft] = useState('')
+  const [selectedColor, setSelectedColor] = useState(() => {
+    const savedColor = localStorage.getItem(fontColorStorageKey)
+    if (savedColor && fontColors.some((color) => color.value === savedColor)) {
+      return savedColor
+    }
+    return fontColors[0].value
+  })
+
+  const defaultValues = useMemo(
+    () => ({
+      pair: '',
+      link: '',
+      exchange: '',
+      listType: 'crypto',
+    }),
+    [],
+  )
+
+  const {
+    register,
+    handleSubmit,
+    reset,
+    setValue,
+    formState: { errors },
+  } = useForm({
+    resolver: zodResolver(itemSchema),
+    defaultValues,
+  })
+
+  const loadItems = useCallback(async ({ search, listType }) => {
+    const params = new URLSearchParams()
+    params.set('listType', listType)
+    if (search.trim()) {
+      params.set('search', search.trim())
+    }
+    const query = params.toString()
+
+    setIsLoading(true)
+
+    try {
+      const response = await fetch(`/api/items${query ? `?${query}` : ''}`)
+      if (!response.ok) {
+        throw new Error('Не удалось загрузить элементы')
+      }
+      const data = await response.json()
+      setItems(data)
+      setDateDrafts(
+        data.reduce((accumulator, item) => {
+          accumulator[item.id] = toDatetimeLocalValue(item.created_at)
+          return accumulator
+        }, {}),
+      )
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setIsLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      setDebouncedSearch(searchDraft)
+    }, 400)
+
+    return () => clearTimeout(timeoutId)
+  }, [searchDraft])
+
+  useEffect(() => {
+    loadItems({ search: debouncedSearch, listType: activeTab })
+  }, [activeTab, debouncedSearch, loadItems])
+
+  useEffect(() => {
+    localStorage.setItem(fontColorStorageKey, selectedColor)
+  }, [selectedColor])
+
+  const onSubmit = async (values) => {
+    setApiError('')
+    setIsSubmitting(true)
+
+    try {
+      const response = await fetch('/api/items', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(values),
+      })
+
+      const payload = await response.json()
+
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Ошибка при добавлении элемента')
+      }
+
+      await loadItems({ search: searchDraft, listType: activeTab })
+      reset(defaultValues)
+      setValue('listType', activeTab)
+      setIsModalOpen(false)
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const handleSaveDate = async (itemId) => {
+    const dateValue = dateDrafts[itemId]
+    if (!dateValue) {
+      setApiError('Выберите дату и время')
+      return
+    }
+
+    setApiError('')
+    setSavingDateId(itemId)
+
+    try {
+      const response = await fetch(`/api/items/${itemId}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ createdAt: new Date(dateValue).toISOString() }),
+      })
+
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось обновить дату')
+      }
+
+      setItems((prev) => prev.map((item) => (item.id === itemId ? payload : item)))
+      setDateDrafts((prev) => ({
+        ...prev,
+        [itemId]: toDatetimeLocalValue(payload.created_at),
+      }))
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setSavingDateId(null)
+    }
+  }
+
+  return (
+    <main
+      className="min-h-screen bg-[#202228] px-4 py-8 text-[var(--font-color)]"
+      style={{ '--font-color': selectedColor }}
+    >
+      <div className="mx-auto w-full max-w-6xl">
+        <header className="mb-6 flex items-center justify-between rounded-xl border border-[#3a3d46] bg-[#262931] px-4 py-3">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-semibold tracking-wide">Список инструментов</h1>
+            <button
+              type="button"
+              onClick={() => {
+                setApiError('')
+                setValue('listType', activeTab)
+                setIsModalOpen(true)
+              }}
+              className="rounded-md bg-[#4b5563] px-3 py-2 text-sm font-medium transition hover:bg-[#6b7280]"
+            >
+              Добавить
+            </button>
+          </div>
+          <div className="flex items-center gap-3">
+            <label htmlFor="fontColor" className="text-sm text-[#9ca3af]">
+              Цвет шрифта
+            </label>
+            <select
+              id="fontColor"
+              value={selectedColor}
+              onChange={(event) => setSelectedColor(event.target.value)}
+              className="rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 text-sm outline-none transition focus:border-[#6b7280]"
+            >
+              {fontColors.map((color) => (
+                <option key={color.value} value={color.value}>
+                  {color.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </header>
+
+        <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
+          <div className="mb-3 flex gap-2">
+            {listTabs.map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                onClick={() => setActiveTab(tab.value)}
+                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                  activeTab === tab.value
+                    ? 'bg-[#6b7280] text-white'
+                    : 'border border-[#4b4f5c] bg-transparent text-[#9ca3af] hover:bg-[#2a2d36]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className="mb-4 flex items-center justify-between">
+            <h2 className="text-base font-semibold">Список</h2>
+            <span className="rounded-md border border-[#4b4f5c] bg-[#1f222a] px-2 py-1 text-xs text-[#9ca3af]">
+              Всего: {items.length}
+            </span>
+          </div>
+          <div className="mb-4 rounded-md border border-[#3f4350] bg-[#1f222a] p-3">
+            <input
+              type="text"
+              placeholder="Поиск по паре или бирже"
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-xs outline-none transition focus:border-[#6b7280]"
+            />
+          </div>
+          {isLoading ? (
+            <p className="text-sm text-[#9ca3af]">Загрузка...</p>
+          ) : items.length === 0 ? (
+            <p className="text-sm text-[#9ca3af]">Пока список пуст. Нажмите "Добавить" в шапке.</p>
+          ) : (
+            <ul className="space-y-3">
+              {items.map((item) => (
+                <li
+                  key={item.id}
+                  className="rounded-lg border border-[#3f4350] bg-[#1f222a] px-3 py-2"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">{item.pair}</p>
+                    <span className="rounded bg-[#2b2e36] px-2 py-0.5 text-xs text-[#9ca3af]">
+                      {item.exchange}
+                    </span>
+                  </div>
+                  <a
+                    href={item.link}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="mt-1 block truncate text-xs text-blue-300 hover:text-blue-200"
+                  >
+                    {item.link}
+                  </a>
+                  <div className="mt-2 flex items-center gap-2">
+                    <input
+                      type="datetime-local"
+                      value={dateDrafts[item.id] ?? ''}
+                      onChange={(event) =>
+                        setDateDrafts((prev) => ({
+                          ...prev,
+                          [item.id]: event.target.value,
+                        }))
+                      }
+                      className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-xs outline-none transition focus:border-[#6b7280]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleSaveDate(item.id)}
+                      disabled={savingDateId === item.id}
+                      className="rounded-md bg-[#4b5563] px-2 py-1.5 text-xs font-medium transition hover:bg-[#6b7280] disabled:opacity-60"
+                    >
+                      {savingDateId === item.id ? '...' : 'Сохранить'}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        {apiError ? (
+          <p className="mt-4 rounded-md border border-red-700 bg-red-950/40 px-3 py-2 text-sm text-red-300">
+            {apiError}
+          </p>
+        ) : null}
+      </div>
+      {isModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold">Добавить элемент</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsModalOpen(false)
+                  reset(defaultValues)
+                  setValue('listType', activeTab)
+                }}
+                className="rounded-md border border-[#4b4f5c] px-2 py-1 text-xs text-[#9ca3af] hover:bg-[#2a2d36]"
+              >
+                Закрыть
+              </button>
+            </div>
+            <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
+              <div>
+                <label htmlFor="pair" className="mb-1 block text-sm text-[#9ca3af]">
+                  Пара
+                </label>
+                <input
+                  id="pair"
+                  type="text"
+                  placeholder="Например, BTC/USDT"
+                  {...register('pair')}
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+                {errors.pair && <p className="mt-1 text-xs text-red-400">{errors.pair.message}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="link" className="mb-1 block text-sm text-[#9ca3af]">
+                  Ссылка
+                </label>
+                <input
+                  id="link"
+                  type="url"
+                  placeholder="https://example.com"
+                  {...register('link')}
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+                {errors.link && <p className="mt-1 text-xs text-red-400">{errors.link.message}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="exchange" className="mb-1 block text-sm text-[#9ca3af]">
+                  Биржа
+                </label>
+                <input
+                  id="exchange"
+                  type="text"
+                  placeholder="Binance"
+                  {...register('exchange')}
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+                {errors.exchange && (
+                  <p className="mt-1 text-xs text-red-400">{errors.exchange.message}</p>
+                )}
+              </div>
+
+              <div>
+                <label htmlFor="listType" className="mb-1 block text-sm text-[#9ca3af]">
+                  Список
+                </label>
+                <select
+                  id="listType"
+                  {...register('listType')}
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                >
+                  {listTabs.map((tab) => (
+                    <option key={tab.value} value={tab.value}>
+                      {tab.label}
+                    </option>
+                  ))}
+                </select>
+                {errors.listType && (
+                  <p className="mt-1 text-xs text-red-400">{errors.listType.message}</p>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSubmitting}
+                className="w-full rounded-md bg-[#4b5563] px-4 py-2 font-medium transition hover:bg-[#6b7280] disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {isSubmitting ? 'Сохраняем...' : 'Добавить в список'}
+              </button>
+            </form>
+          </div>
+        </div>
+      ) : null}
+    </main>
+  )
+}
+
+export default App
