@@ -126,7 +126,7 @@ app.patch('/api/items/:id', async (req, res) => {
   } catch (error) {
     console.error('PATCH /api/items/:id failed:', error)
     return res.status(500).json({ message: 'Не удалось обновить дату создания' })
-})
+  }
 })
 
 app.use(express.static(distPath))
