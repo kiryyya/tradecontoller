@@ -15,6 +15,29 @@ const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
 const distPath = path.resolve(__dirname, '../dist')
 const allowedListTypes = ['crypto', 'fonda']
+const allowedAnalyticsPeriods = ['day', 'week', 'month', 'year']
+const analyticsPeriodConfig = {
+  day: {
+    trunc: 'day',
+    step: "INTERVAL '1 day'",
+    format: 'YYYY-MM-DD',
+  },
+  week: {
+    trunc: 'week',
+    step: "INTERVAL '1 week'",
+    format: 'IYYY-"W"IW',
+  },
+  month: {
+    trunc: 'month',
+    step: "INTERVAL '1 month'",
+    format: 'YYYY-MM',
+  },
+  year: {
+    trunc: 'year',
+    step: "INTERVAL '1 year'",
+    format: 'YYYY',
+  },
+}
 
 const createItemSchema = z.object({
   pair: z.string().trim().min(2, 'Пара должна быть минимум 2 символа').max(40),
@@ -84,17 +107,39 @@ app.get('/api/items', async (req, res) => {
   }
 })
 
-app.get('/api/analytics', async (_req, res) => {
+app.get('/api/analytics', async (req, res) => {
+  const periodRaw = typeof req.query.period === 'string' ? req.query.period.trim() : ''
+  const period = allowedAnalyticsPeriods.includes(periodRaw) ? periodRaw : 'day'
+  const config = analyticsPeriodConfig[period]
+
   try {
     const totalResult = await pool.query('SELECT COUNT(*)::int AS total FROM items')
-    const byDateResult = await pool.query(`
-      SELECT TO_CHAR(created_at::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
-      FROM items
-      GROUP BY created_at::date
-      ORDER BY created_at::date
-    `)
+    const byDateResult = await pool.query(
+      `
+      WITH bounds AS (
+        SELECT
+          DATE_TRUNC('${config.trunc}', COALESCE(MIN(created_at), NOW())) AS min_bucket,
+          DATE_TRUNC('${config.trunc}', COALESCE(MAX(created_at), NOW())) AS max_bucket
+        FROM items
+      ),
+      series AS (
+        SELECT GENERATE_SERIES(min_bucket, max_bucket, ${config.step}) AS bucket
+        FROM bounds
+      ),
+      aggregated AS (
+        SELECT DATE_TRUNC('${config.trunc}', created_at) AS bucket, COUNT(*)::int AS count
+        FROM items
+        GROUP BY 1
+      )
+      SELECT TO_CHAR(series.bucket, '${config.format}') AS date, COALESCE(aggregated.count, 0)::int AS count
+      FROM series
+      LEFT JOIN aggregated ON aggregated.bucket = series.bucket
+      ORDER BY series.bucket
+      `,
+    )
 
     res.json({
+      period,
       totalCoins: totalResult.rows[0]?.total ?? 0,
       byDate: byDateResult.rows,
     })

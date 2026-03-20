@@ -23,6 +23,12 @@ const listTabs = [
   { label: 'Крипта', value: 'crypto' },
   { label: 'Фонда', value: 'fonda' },
 ]
+const analyticsPeriods = [
+  { label: 'День', value: 'day' },
+  { label: 'Неделя', value: 'week' },
+  { label: 'Месяц', value: 'month' },
+  { label: 'Год', value: 'year' },
+]
 const fontColorStorageKey = 'ui.fontColor'
 
 const itemSchema = z.object({
@@ -76,6 +82,7 @@ function App() {
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
   const [analytics, setAnalytics] = useState({ totalCoins: 0, byDate: [] })
+  const [analyticsPeriod, setAnalyticsPeriod] = useState('day')
   const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(false)
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
@@ -154,7 +161,7 @@ function App() {
       setApiError('')
 
       try {
-        const response = await fetch('/api/analytics')
+        const response = await fetch(`/api/analytics?period=${analyticsPeriod}`)
         if (!response.ok) {
           throw new Error('Не удалось загрузить аналитику')
         }
@@ -181,7 +188,7 @@ function App() {
     return () => {
       cancelled = true
     }
-  }, [isAnalyticsPage])
+  }, [analyticsPeriod, isAnalyticsPage])
 
   useEffect(() => {
     localStorage.setItem(fontColorStorageKey, selectedColor)
@@ -338,7 +345,20 @@ function App() {
                   <p className="mt-1 text-3xl font-semibold">{analytics.totalCoins}</p>
                 </div>
                 <div className="rounded-md border border-[#3f4350] bg-[#1f222a] p-4">
-                  <p className="mb-3 text-sm font-medium">Динамика по датам</p>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <p className="text-sm font-medium">Динамика по датам</p>
+                    <select
+                      value={analyticsPeriod}
+                      onChange={(event) => setAnalyticsPeriod(event.target.value)}
+                      className="rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1 text-xs outline-none transition focus:border-[#6b7280]"
+                    >
+                      {analyticsPeriods.map((period) => (
+                        <option key={period.value} value={period.value}>
+                          {period.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                   {chartData.length === 0 ? (
                     <p className="text-xs text-[#9ca3af]">Пока нет данных для графика.</p>
                   ) : (
