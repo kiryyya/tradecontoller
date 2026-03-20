@@ -23,9 +23,23 @@ const createItemSchema = z.object({
   listType: z.enum(allowedListTypes),
 })
 
-const updateCreatedAtSchema = z.object({
-  createdAt: z.iso.datetime('Некорректная дата'),
-})
+const updateItemSchema = z
+  .object({
+    pair: z.string().trim().min(2, 'Пара должна быть минимум 2 символа').max(40).optional(),
+    link: z.url('Некорректная ссылка').max(300).optional(),
+    exchange: z.string().trim().min(2, 'Укажите биржу').max(80).optional(),
+    createdAt: z.iso.datetime('Некорректная дата').optional(),
+  })
+  .refine(
+    (value) =>
+      value.pair !== undefined ||
+      value.link !== undefined ||
+      value.exchange !== undefined ||
+      value.createdAt !== undefined,
+    {
+      message: 'Нужно передать хотя бы одно поле для обновления',
+    },
+  )
 
 app.use(cors())
 app.use(express.json())
@@ -104,18 +118,43 @@ app.patch('/api/items/:id', async (req, res) => {
     return res.status(400).json({ message: 'Некорректный идентификатор элемента' })
   }
 
-  const parsed = updateCreatedAtSchema.safeParse(req.body)
+  const parsed = updateItemSchema.safeParse(req.body)
   if (!parsed.success) {
     return res.status(400).json({
-      message: 'Ошибка валидации даты',
+      message: 'Ошибка валидации данных',
       errors: parsed.error.flatten().fieldErrors,
     })
   }
 
+  const updateFields = []
+  const updateValues = []
+
+  if (parsed.data.pair !== undefined) {
+    updateValues.push(parsed.data.pair.toUpperCase())
+    updateFields.push(`pair = $${updateValues.length}`)
+  }
+
+  if (parsed.data.link !== undefined) {
+    updateValues.push(parsed.data.link)
+    updateFields.push(`link = $${updateValues.length}`)
+  }
+
+  if (parsed.data.exchange !== undefined) {
+    updateValues.push(parsed.data.exchange)
+    updateFields.push(`exchange = $${updateValues.length}`)
+  }
+
+  if (parsed.data.createdAt !== undefined) {
+    updateValues.push(parsed.data.createdAt)
+    updateFields.push(`created_at = $${updateValues.length}`)
+  }
+
+  updateValues.push(itemId)
+
   try {
     const result = await pool.query(
-      'UPDATE items SET created_at = $1 WHERE id = $2 RETURNING id, pair, link, exchange, list_type, created_at',
-      [parsed.data.createdAt, itemId],
+      `UPDATE items SET ${updateFields.join(', ')} WHERE id = $${updateValues.length} RETURNING id, pair, link, exchange, list_type, created_at`,
+      updateValues,
     )
 
     if (result.rowCount === 0) {
@@ -124,8 +163,11 @@ app.patch('/api/items/:id', async (req, res) => {
 
     return res.json(result.rows[0])
   } catch (error) {
+    if (error?.code === '23505') {
+      return res.status(409).json({ message: 'Такая пара с этой ссылкой уже существует в выбранном списке' })
+    }
     console.error('PATCH /api/items/:id failed:', error)
-    return res.status(500).json({ message: 'Не удалось обновить дату создания' })
+    return res.status(500).json({ message: 'Не удалось обновить элемент' })
   }
 })
 
