@@ -48,11 +48,17 @@ function toDatetimeLocalValue(isoValue) {
 
 function App() {
   const [items, setItems] = useState([])
-  const [dateDrafts, setDateDrafts] = useState({})
-  const [editDrafts, setEditDrafts] = useState({})
-  const [savingDateId, setSavingDateId] = useState(null)
-  const [savingItemId, setSavingItemId] = useState(null)
-  const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false)
+  const [isEditSubmitting, setIsEditSubmitting] = useState(false)
+  const [spinningGearId, setSpinningGearId] = useState(null)
+  const [editingItemId, setEditingItemId] = useState(null)
+  const [editValues, setEditValues] = useState({
+    pair: '',
+    link: '',
+    exchange: '',
+    createdAt: '',
+  })
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [apiError, setApiError] = useState('')
@@ -105,22 +111,6 @@ function App() {
       }
       const data = await response.json()
       setItems(data)
-      setDateDrafts(
-        data.reduce((accumulator, item) => {
-          accumulator[item.id] = toDatetimeLocalValue(item.created_at)
-          return accumulator
-        }, {}),
-      )
-      setEditDrafts(
-        data.reduce((accumulator, item) => {
-          accumulator[item.id] = {
-            pair: item.pair,
-            link: item.link,
-            exchange: item.exchange,
-          }
-          return accumulator
-        }, {}),
-      )
     } catch (error) {
       setApiError(error.message)
     } finally {
@@ -166,7 +156,7 @@ function App() {
       await loadItems({ search: searchDraft, listType: activeTab })
       reset(defaultValues)
       setValue('listType', activeTab)
-      setIsModalOpen(false)
+      setIsCreateModalOpen(false)
     } catch (error) {
       setApiError(error.message)
     } finally {
@@ -174,58 +164,38 @@ function App() {
     }
   }
 
-  const handleSaveDate = async (itemId) => {
-    const dateValue = dateDrafts[itemId]
-    if (!dateValue) {
-      setApiError('Выберите дату и время')
-      return
-    }
-
+  const openEditModal = (item) => {
     setApiError('')
-    setSavingDateId(itemId)
-
-    try {
-      const response = await fetch(`/api/items/${itemId}`, {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ createdAt: new Date(dateValue).toISOString() }),
-      })
-
-      const payload = await response.json()
-      if (!response.ok) {
-        throw new Error(payload.message ?? 'Не удалось обновить дату')
-      }
-
-      setItems((prev) => prev.map((item) => (item.id === itemId ? payload : item)))
-      setDateDrafts((prev) => ({
-        ...prev,
-        [itemId]: toDatetimeLocalValue(payload.created_at),
-      }))
-    } catch (error) {
-      setApiError(error.message)
-    } finally {
-      setSavingDateId(null)
-    }
+    setSpinningGearId(item.id)
+    setTimeout(() => setSpinningGearId(null), 600)
+    setEditingItemId(item.id)
+    setEditValues({
+      pair: item.pair,
+      link: item.link,
+      exchange: item.exchange,
+      createdAt: toDatetimeLocalValue(item.created_at),
+    })
+    setIsEditModalOpen(true)
   }
 
-  const handleSaveItem = async (itemId) => {
-    const draft = editDrafts[itemId]
-    if (!draft) {
+  const handleSaveEdit = async () => {
+    if (!editingItemId) {
       return
     }
-
-    setApiError('')
-    setSavingItemId(itemId)
-
     try {
-      const response = await fetch(`/api/items/${itemId}`, {
+      setApiError('')
+      setIsEditSubmitting(true)
+      const response = await fetch(`/api/items/${editingItemId}`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify(draft),
+        body: JSON.stringify({
+          pair: editValues.pair,
+          link: editValues.link,
+          exchange: editValues.exchange,
+          createdAt: new Date(editValues.createdAt).toISOString(),
+        }),
       })
 
       const payload = await response.json()
@@ -233,19 +203,13 @@ function App() {
         throw new Error(payload.message ?? 'Не удалось обновить элемент')
       }
 
-      setItems((prev) => prev.map((item) => (item.id === itemId ? payload : item)))
-      setEditDrafts((prev) => ({
-        ...prev,
-        [itemId]: {
-          pair: payload.pair,
-          link: payload.link,
-          exchange: payload.exchange,
-        },
-      }))
+      setItems((prev) => prev.map((item) => (item.id === editingItemId ? payload : item)))
+      setIsEditModalOpen(false)
+      setEditingItemId(null)
     } catch (error) {
       setApiError(error.message)
     } finally {
-      setSavingItemId(null)
+      setIsEditSubmitting(false)
     }
   }
 
@@ -263,7 +227,7 @@ function App() {
               onClick={() => {
                 setApiError('')
                 setValue('listType', activeTab)
-                setIsModalOpen(true)
+                setIsCreateModalOpen(true)
               }}
               className="rounded-md bg-[#4b5563] px-3 py-2 text-sm font-medium transition hover:bg-[#6b7280]"
             >
@@ -332,77 +296,35 @@ function App() {
                   key={item.id}
                   className="rounded-lg border border-[#3f4350] bg-[#1f222a] px-3 py-2"
                 >
-                  <div className="flex items-start gap-2">
-                    <input
-                      type="text"
-                      value={editDrafts[item.id]?.pair ?? item.pair}
-                      onChange={(event) =>
-                        setEditDrafts((prev) => ({
-                          ...prev,
-                          [item.id]: {
-                            ...prev[item.id],
-                            pair: event.target.value,
-                          },
-                        }))
-                      }
-                      className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-sm font-semibold outline-none transition focus:border-[#6b7280]"
-                    />
-                    <input
-                      type="text"
-                      value={editDrafts[item.id]?.exchange ?? item.exchange}
-                      onChange={(event) =>
-                        setEditDrafts((prev) => ({
-                          ...prev,
-                          [item.id]: {
-                            ...prev[item.id],
-                            exchange: event.target.value,
-                          },
-                        }))
-                      }
-                      className="w-40 rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-xs outline-none transition focus:border-[#6b7280]"
-                    />
-                  </div>
-                  <input
-                    type="url"
-                    value={editDrafts[item.id]?.link ?? item.link}
-                    onChange={(event) =>
-                      setEditDrafts((prev) => ({
-                        ...prev,
-                        [item.id]: {
-                          ...prev[item.id],
-                          link: event.target.value,
-                        },
-                      }))
-                    }
-                    className="mt-2 w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-xs text-blue-300 outline-none transition focus:border-[#6b7280]"
-                  />
-                  <div className="mt-2 flex items-center gap-2">
-                    <input
-                      type="datetime-local"
-                      value={dateDrafts[item.id] ?? ''}
-                      onChange={(event) =>
-                        setDateDrafts((prev) => ({
-                          ...prev,
-                          [item.id]: event.target.value,
-                        }))
-                      }
-                      className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-xs outline-none transition focus:border-[#6b7280]"
-                    />
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-semibold">{item.pair}</p>
+                        <span className="rounded bg-[#2b2e36] px-2 py-0.5 text-xs text-[#9ca3af]">
+                          {item.exchange}
+                        </span>
+                      </div>
+                      <a
+                        href={item.link}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1 block truncate text-xs text-blue-300 hover:text-blue-200"
+                      >
+                        {item.link}
+                      </a>
+                      <p className="mt-1 text-xs text-[#9ca3af]">
+                        {new Date(item.created_at).toLocaleString('ru-RU')}
+                      </p>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleSaveDate(item.id)}
-                      disabled={savingDateId === item.id}
-                      className="rounded-md bg-[#4b5563] px-2 py-1.5 text-xs font-medium transition hover:bg-[#6b7280] disabled:opacity-60"
+                      aria-label="Редактировать элемент"
+                      onClick={() => openEditModal(item)}
+                      className="rounded-md border border-[#4b4f5c] p-2 text-[#9ca3af] transition hover:bg-[#2a2d36]"
                     >
-                      {savingDateId === item.id ? '...' : 'Сохранить'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSaveItem(item.id)}
-                      disabled={savingItemId === item.id}
-                      className="rounded-md border border-[#4b4f5c] px-2 py-1.5 text-xs font-medium transition hover:bg-[#2a2d36] disabled:opacity-60"
-                    >
-                      {savingItemId === item.id ? '...' : 'Сохранить поля'}
+                      <span className={`inline-block ${spinningGearId === item.id ? 'animate-spin' : ''}`}>
+                        ⚙
+                      </span>
                     </button>
                   </div>
                 </li>
@@ -416,7 +338,7 @@ function App() {
           </p>
         ) : null}
       </div>
-      {isModalOpen ? (
+      {isCreateModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
           <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
             <div className="mb-4 flex items-center justify-between">
@@ -424,7 +346,7 @@ function App() {
               <button
                 type="button"
                 onClick={() => {
-                  setIsModalOpen(false)
+                  setIsCreateModalOpen(false)
                   reset(defaultValues)
                   setValue('listType', activeTab)
                 }}
@@ -506,6 +428,88 @@ function App() {
                 {isSubmitting ? 'Сохраняем...' : 'Добавить в список'}
               </button>
             </form>
+          </div>
+        </div>
+      ) : null}
+      {isEditModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-base font-semibold">Редактировать элемент</h2>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(false)}
+                className="rounded-md border border-[#4b4f5c] px-2 py-1 text-xs text-[#9ca3af] hover:bg-[#2a2d36]"
+              >
+                Закрыть
+              </button>
+            </div>
+            <div className="space-y-4">
+              <div>
+                <label className="mb-1 block text-sm text-[#9ca3af]">Пара</label>
+                <input
+                  type="text"
+                  value={editValues.pair}
+                  onChange={(event) =>
+                    setEditValues((prev) => ({
+                      ...prev,
+                      pair: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm text-[#9ca3af]">Ссылка</label>
+                <input
+                  type="url"
+                  value={editValues.link}
+                  onChange={(event) =>
+                    setEditValues((prev) => ({
+                      ...prev,
+                      link: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm text-[#9ca3af]">Биржа</label>
+                <input
+                  type="text"
+                  value={editValues.exchange}
+                  onChange={(event) =>
+                    setEditValues((prev) => ({
+                      ...prev,
+                      exchange: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-sm text-[#9ca3af]">Дата создания</label>
+                <input
+                  type="datetime-local"
+                  value={editValues.createdAt}
+                  onChange={(event) =>
+                    setEditValues((prev) => ({
+                      ...prev,
+                      createdAt: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSaveEdit}
+                disabled={isEditSubmitting}
+                className="w-full rounded-md bg-[#4b5563] px-4 py-2 font-medium transition hover:bg-[#6b7280] disabled:opacity-60"
+              >
+                {isEditSubmitting ? 'Сохраняем...' : 'Сохранить изменения'}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
