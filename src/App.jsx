@@ -1,6 +1,15 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useForm } from 'react-hook-form'
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts'
 import { z } from 'zod'
 
 const fontColors = [
@@ -258,17 +267,6 @@ function App() {
   }
 
   const chartData = analytics.byDate
-  const chartMax = Math.max(...chartData.map((item) => item.count), 1)
-  const chartPoints = chartData
-    .map((item, index) => {
-      if (chartData.length === 1) {
-        return `20,20`
-      }
-      const x = (index / (chartData.length - 1)) * 100
-      const y = 100 - (item.count / chartMax) * 100
-      return `${x},${y}`
-    })
-    .join(' ')
 
   return (
     <main
@@ -345,14 +343,34 @@ function App() {
                     <p className="text-xs text-[#9ca3af]">Пока нет данных для графика.</p>
                   ) : (
                     <>
-                      <svg viewBox="0 0 100 100" className="h-56 w-full rounded bg-[#171920] p-2">
-                        <polyline
-                          fill="none"
-                          stroke="#60A5FA"
-                          strokeWidth="2"
-                          points={chartPoints}
-                        />
-                      </svg>
+                      <div className="h-56 w-full rounded bg-[#171920] p-2">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <LineChart data={chartData}>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#2b2e36" />
+                            <XAxis dataKey="date" stroke="#9ca3af" tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                            <YAxis allowDecimals={false} stroke="#9ca3af" tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                            <Tooltip
+                              contentStyle={{
+                                backgroundColor: '#1f222a',
+                                border: '1px solid #3f4350',
+                                borderRadius: '8px',
+                                color: '#E5E7EB',
+                              }}
+                              labelStyle={{ color: '#E5E7EB' }}
+                              formatter={(value) => [`${value}`, 'Монет']}
+                              labelFormatter={(label) => `Дата: ${label}`}
+                            />
+                            <Line
+                              type="monotone"
+                              dataKey="count"
+                              stroke="#60A5FA"
+                              strokeWidth={2}
+                              dot={{ r: 4, fill: '#93C5FD' }}
+                              activeDot={{ r: 6 }}
+                            />
+                          </LineChart>
+                        </ResponsiveContainer>
+                      </div>
                       <div className="mt-2 flex flex-wrap gap-2">
                         {chartData.map((point) => (
                           <span
