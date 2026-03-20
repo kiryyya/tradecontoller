@@ -47,6 +47,7 @@ function toDatetimeLocalValue(isoValue) {
 }
 
 function App() {
+  const isAnalyticsPage = typeof window !== 'undefined' && window.location.pathname === '/analytics'
   const [items, setItems] = useState([])
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
@@ -65,6 +66,8 @@ function App() {
   const [activeTab, setActiveTab] = useState('crypto')
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [searchDraft, setSearchDraft] = useState('')
+  const [analytics, setAnalytics] = useState({ totalCoins: 0, byDate: [] })
+  const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(false)
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
     if (savedColor && fontColors.some((color) => color.value === savedColor)) {
@@ -129,6 +132,47 @@ function App() {
   useEffect(() => {
     loadItems({ search: debouncedSearch, listType: activeTab })
   }, [activeTab, debouncedSearch, loadItems])
+
+  useEffect(() => {
+    if (!isAnalyticsPage) {
+      return
+    }
+
+    let cancelled = false
+
+    const loadAnalytics = async () => {
+      setIsAnalyticsLoading(true)
+      setApiError('')
+
+      try {
+        const response = await fetch('/api/analytics')
+        if (!response.ok) {
+          throw new Error('Не удалось загрузить аналитику')
+        }
+        const data = await response.json()
+        if (!cancelled) {
+          setAnalytics({
+            totalCoins: data.totalCoins ?? 0,
+            byDate: Array.isArray(data.byDate) ? data.byDate : [],
+          })
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setApiError(error.message)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsAnalyticsLoading(false)
+        }
+      }
+    }
+
+    loadAnalytics()
+
+    return () => {
+      cancelled = true
+    }
+  }, [isAnalyticsPage])
 
   useEffect(() => {
     localStorage.setItem(fontColorStorageKey, selectedColor)
@@ -213,6 +257,19 @@ function App() {
     }
   }
 
+  const chartData = analytics.byDate
+  const chartMax = Math.max(...chartData.map((item) => item.count), 1)
+  const chartPoints = chartData
+    .map((item, index) => {
+      if (chartData.length === 1) {
+        return `20,20`
+      }
+      const x = (index / (chartData.length - 1)) * 100
+      const y = 100 - (item.count / chartMax) * 100
+      return `${x},${y}`
+    })
+    .join(' ')
+
   return (
     <main
       className="min-h-screen bg-[#202228] px-4 py-8 text-[var(--font-color)]"
@@ -222,6 +279,23 @@ function App() {
         <header className="mb-6 flex items-center justify-between rounded-xl border border-[#3a3d46] bg-[#262931] px-4 py-3">
           <div className="flex items-center gap-3">
             <h1 className="text-lg font-semibold tracking-wide">Список инструментов</h1>
+            <a
+              href="/"
+              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
+                !isAnalyticsPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              }`}
+            >
+              Список
+            </a>
+            <a
+              href="/analytics"
+              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
+                isAnalyticsPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              }`}
+            >
+              Аналитика
+            </a>
+            {!isAnalyticsPage ? (
             <button
               type="button"
               onClick={() => {
@@ -233,6 +307,7 @@ function App() {
             >
               Добавить
             </button>
+            ) : null}
           </div>
           <div className="flex items-center gap-3">
             <label htmlFor="fontColor" className="text-sm text-[#9ca3af]">
@@ -253,6 +328,48 @@ function App() {
           </div>
         </header>
 
+        {isAnalyticsPage ? (
+          <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
+            <h2 className="mb-4 text-base font-semibold">Аналитика</h2>
+            {isAnalyticsLoading ? (
+              <p className="text-sm text-[#9ca3af]">Загрузка аналитики...</p>
+            ) : (
+              <>
+                <div className="mb-4 rounded-md border border-[#3f4350] bg-[#1f222a] p-4">
+                  <p className="text-xs text-[#9ca3af]">Общее число монет (все списки)</p>
+                  <p className="mt-1 text-3xl font-semibold">{analytics.totalCoins}</p>
+                </div>
+                <div className="rounded-md border border-[#3f4350] bg-[#1f222a] p-4">
+                  <p className="mb-3 text-sm font-medium">Динамика по датам</p>
+                  {chartData.length === 0 ? (
+                    <p className="text-xs text-[#9ca3af]">Пока нет данных для графика.</p>
+                  ) : (
+                    <>
+                      <svg viewBox="0 0 100 100" className="h-56 w-full rounded bg-[#171920] p-2">
+                        <polyline
+                          fill="none"
+                          stroke="#60A5FA"
+                          strokeWidth="2"
+                          points={chartPoints}
+                        />
+                      </svg>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {chartData.map((point) => (
+                          <span
+                            key={point.date}
+                            className="rounded bg-[#2b2e36] px-2 py-1 text-[10px] text-[#9ca3af]"
+                          >
+                            {point.date}: {point.count}
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </section>
+        ) : (
         <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
           <div className="mb-3 flex gap-2">
             {listTabs.map((tab) => (
@@ -332,13 +449,14 @@ function App() {
             </ul>
           )}
         </section>
+        )}
         {apiError ? (
           <p className="mt-4 rounded-md border border-red-700 bg-red-950/40 px-3 py-2 text-sm text-red-300">
             {apiError}
           </p>
         ) : null}
       </div>
-      {isCreateModalOpen ? (
+      {!isAnalyticsPage && isCreateModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
           <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
             <div className="mb-4 flex items-center justify-between">
@@ -431,7 +549,7 @@ function App() {
           </div>
         </div>
       ) : null}
-      {isEditModalOpen ? (
+      {!isAnalyticsPage && isEditModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
           <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
             <div className="mb-4 flex items-center justify-between">

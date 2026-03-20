@@ -84,6 +84,26 @@ app.get('/api/items', async (req, res) => {
   }
 })
 
+app.get('/api/analytics', async (_req, res) => {
+  try {
+    const totalResult = await pool.query('SELECT COUNT(*)::int AS total FROM items')
+    const byDateResult = await pool.query(`
+      SELECT TO_CHAR(created_at::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+      FROM items
+      GROUP BY created_at::date
+      ORDER BY created_at::date
+    `)
+
+    res.json({
+      totalCoins: totalResult.rows[0]?.total ?? 0,
+      byDate: byDateResult.rows,
+    })
+  } catch (error) {
+    console.error('GET /api/analytics failed:', error)
+    res.status(500).json({ message: 'Не удалось получить данные аналитики' })
+  }
+})
+
 app.post('/api/items', async (req, res) => {
   const parsed = createItemSchema.safeParse(req.body)
 
