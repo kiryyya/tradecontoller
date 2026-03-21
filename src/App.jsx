@@ -509,70 +509,85 @@ function App() {
         ) : null}
 
         {isHomePage ? (
-          <section className="rounded-[32px] border border-white/60 bg-[#f2f2f4]/95 p-6 text-[#16161d] shadow-[0_35px_90px_rgba(10,20,16,0.35)] backdrop-blur-xl sm:p-8">
-            <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
-              <div className="max-w-2xl">
-                <p className="mb-3 inline-flex rounded-full border border-[#c9c9d3] bg-white px-3 py-1 text-[11px] uppercase tracking-[0.12em] text-[#5a5a68]">
-                  Trading Workspace
-                </p>
-                <h2 className="text-3xl font-semibold leading-tight text-[#111217] sm:text-5xl">
-                  Turn insights into action:
-                  <br />
-                  <span className="text-[#4a4a5a]">Discover your trading edge.</span>
-                </h2>
-                <p className="mt-4 max-w-xl text-sm text-[#4d4d5c] sm:text-base">
-                  Главная страница теперь работает как навигационный хаб: выбери нужный раздел и переходи к списку
-                  инструментов, аналитике, промпту или стратегии.
-                </p>
-              </div>
+          <section className="rounded-[30px] border border-[#e9e9ef] bg-[#f6f6fa]/95 p-6 text-[#111217] shadow-[0_28px_80px_rgba(23,28,33,0.32)] backdrop-blur-xl sm:p-8">
+            <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-[#ececf2] bg-white/65 px-4 py-3">
               <a
-                href="/list"
-                className="rounded-full bg-[#111217] px-5 py-2 text-sm font-medium text-white transition hover:bg-[#000000]"
+                href="/"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#b49dff] text-[#7b61ff]"
+                aria-label="Главная"
               >
-                Open Workspace
+                ◌
               </a>
+              <nav className="flex flex-wrap items-center gap-2 rounded-xl border border-[#ececf2] bg-white/80 px-2 py-1">
+                <a href="/list" className="rounded-lg px-3 py-1.5 text-sm text-[#6b5dd9] transition hover:bg-[#f1edff]">
+                  Trading
+                </a>
+                <a href="/analytics" className="rounded-lg px-3 py-1.5 text-sm text-[#262833] transition hover:bg-[#f2f2f7]">
+                  Platform
+                </a>
+                <a href="/prompt" className="rounded-lg px-3 py-1.5 text-sm text-[#262833] transition hover:bg-[#f2f2f7]">
+                  Services
+                </a>
+                <a href="/strategy" className="rounded-lg px-3 py-1.5 text-sm text-[#262833] transition hover:bg-[#f2f2f7]">
+                  Education
+                </a>
+              </nav>
+              <div className="flex items-center gap-2">
+                <a
+                  href="/prompt"
+                  className="rounded-lg border border-[#d9dae4] bg-white px-4 py-1.5 text-sm text-[#1d2130] transition hover:bg-[#f6f7fb]"
+                >
+                  Login
+                </a>
+                <a
+                  href="/list"
+                  className="rounded-lg bg-gradient-to-r from-[#7a5bff] to-[#a88dff] px-4 py-1.5 text-sm font-medium text-white shadow-[0_8px_20px_rgba(122,91,255,0.35)] transition hover:opacity-90"
+                >
+                  Sign Up
+                </a>
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <a
-                href="/list"
-                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#f4f7ff] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(58,85,209,0.18)]"
-              >
-                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">01</p>
-                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Список инструментов</h3>
-                <p className="mt-2 text-sm text-[#4f4f5e]">
-                  Управляй парами и биржами, добавляй и редактируй записи в рабочем списке.
-                </p>
+            <div className="relative overflow-hidden rounded-[28px] border border-[#ececf4] bg-[#f7f7fb] px-4 py-10 sm:px-8">
+              <div className="pointer-events-none absolute inset-x-1/2 bottom-[-40px] h-40 w-[420px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(149,110,255,0.35)_0%,rgba(149,110,255,0)_68%)]" />
+              <div className="relative mx-auto mb-5 h-56 w-full max-w-[460px]">
+                <div className="absolute left-1/2 top-1/2 h-28 w-56 -translate-x-1/2 -translate-y-1/2 rotate-[18deg] rounded-full border-[14px] border-[#2a2752] shadow-[inset_0_0_20px_rgba(255,255,255,0.2),0_18px_30px_rgba(44,39,88,0.28)]" />
+                <div className="absolute left-1/2 top-1/2 h-28 w-56 -translate-x-1/2 -translate-y-1/2 rotate-[-18deg] rounded-full border-[14px] border-[#3c326f] shadow-[inset_0_0_20px_rgba(255,255,255,0.2),0_20px_35px_rgba(68,58,130,0.32)]" />
+                <div className="absolute left-[16%] top-[26%] h-5 w-5 rotate-12 rounded-md bg-gradient-to-br from-[#2a2656] to-[#8e77ff] shadow-[0_8px_20px_rgba(72,64,133,0.35)]" />
+                <div className="absolute right-[18%] top-[20%] h-4 w-8 -rotate-12 rounded-full bg-gradient-to-r from-[#3e376f] to-[#9b85ff]" />
+                <div className="absolute left-[12%] bottom-[24%] h-4 w-4 rotate-45 rounded-sm bg-gradient-to-br from-[#2f2b5f] to-[#8d78ff]" />
+                <div className="absolute right-[14%] bottom-[20%] h-3 w-3 rotate-45 rounded-sm bg-gradient-to-br from-[#2f2b5f] to-[#8d78ff]" />
+              </div>
+              <h2 className="text-center text-4xl font-semibold leading-[1.1] text-[#111217] sm:text-6xl">
+                Dive Into The Trading
+                <br />
+                Landscape Today!
+              </h2>
+              <p className="mx-auto mt-4 max-w-2xl text-center text-sm text-[#575a67] sm:text-base">
+                Explore 300+ trading instruments across asset classes: crypto, forex, stocks, indices and more.
+              </p>
+              <div className="mt-6 flex justify-center">
+                <a
+                  href="/list"
+                  className="rounded-xl bg-gradient-to-r from-[#7a5bff] to-[#a88dff] px-7 py-2.5 text-sm font-medium text-white shadow-[0_12px_24px_rgba(122,91,255,0.36)] transition hover:opacity-90"
+                >
+                  Sign Up
+                </a>
+              </div>
+            </div>
+
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <a href="/list" className="rounded-xl border border-[#e3e3ec] bg-white/80 px-3 py-2 text-center text-sm text-[#353948] transition hover:bg-white">
+                Список
               </a>
-              <a
-                href="/analytics"
-                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#f2fdfb] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(16,185,129,0.18)]"
-              >
-                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">02</p>
-                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Аналитика</h3>
-                <p className="mt-2 text-sm text-[#4f4f5e]">
-                  Смотри динамику по датам и быстро оценивай активность в твоих наборах данных.
-                </p>
+              <a href="/analytics" className="rounded-xl border border-[#e3e3ec] bg-white/80 px-3 py-2 text-center text-sm text-[#353948] transition hover:bg-white">
+                Аналитика
               </a>
-              <a
-                href="/prompt"
-                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#f7f2ff] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(124,58,237,0.16)]"
-              >
-                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">03</p>
-                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Промпт</h3>
-                <p className="mt-2 text-sm text-[#4f4f5e]">
-                  Храни и редактируй основной системный промпт в одном месте.
-                </p>
+              <a href="/prompt" className="rounded-xl border border-[#e3e3ec] bg-white/80 px-3 py-2 text-center text-sm text-[#353948] transition hover:bg-white">
+                Промпт
               </a>
-              <a
-                href="/strategy"
-                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#fff6f1] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(249,115,22,0.16)]"
-              >
-                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">04</p>
-                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Стратегия торговли</h3>
-                <p className="mt-2 text-sm text-[#4f4f5e]">
-                  Веди рабочую стратегию и обновляй правила входа, риска и сопровождения сделок.
-                </p>
+              <a href="/strategy" className="rounded-xl border border-[#e3e3ec] bg-white/80 px-3 py-2 text-center text-sm text-[#353948] transition hover:bg-white">
+                Стратегия
               </a>
             </div>
           </section>
