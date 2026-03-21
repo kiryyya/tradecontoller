@@ -21,3 +21,14 @@ body {
     radial-gradient(circle at 85% 80%, rgba(20, 184, 166, 0.14), transparent 45%),
     #040808;
 }
+
+@keyframes headerDropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-26px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

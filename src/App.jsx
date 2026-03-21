@@ -71,10 +71,12 @@ function toDatetimeLocalValue(isoValue) {
 
 function App() {
   const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
-  const isListPage = pathname === '/' || pathname === ''
+  const isHomePage = pathname === '/' || pathname === ''
+  const isListPage = pathname === '/list'
   const isAnalyticsPage = pathname === '/analytics'
   const isPromptPage = pathname === '/prompt'
   const isStrategyPage = pathname === '/strategy'
+  const isInnerPage = !isHomePage
   const textPageKey = isPromptPage ? 'prompt' : isStrategyPage ? 'strategy' : null
 
   const [items, setItems] = useState([])
@@ -379,8 +381,16 @@ function App() {
       ? 'Промпт'
       : isStrategyPage
         ? 'Стратегия торговли'
-        : 'Список инструментов'
-  const pageKicker = isPromptPage ? 'Trading Prompt' : isStrategyPage ? 'Trading Strategy' : 'Trade Controller'
+        : isListPage
+          ? 'Список инструментов'
+          : 'Trade Controller'
+  const pageKicker = isPromptPage
+    ? 'Trading Prompt'
+    : isStrategyPage
+      ? 'Trading Strategy'
+      : isAnalyticsPage
+        ? 'Trading Analytics'
+        : 'Trade Controller'
 
   return (
     <main
@@ -392,7 +402,8 @@ function App() {
         <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
       <div className="relative mx-auto w-full max-w-6xl" style={{ filter: `hue-rotate(${selectedThemeHue})` }}>
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-[#0a1513]/75 px-4 py-3 shadow-[0_0_40px_rgba(16,185,129,0.08)] backdrop-blur-xl">
+        {isInnerPage ? (
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-[#0a1513]/75 px-4 py-3 shadow-[0_0_40px_rgba(16,185,129,0.08)] backdrop-blur-xl [animation:headerDropIn_360ms_ease-out]">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-xs uppercase tracking-[0.2em] text-emerald-200">
               {pageKicker}
@@ -400,6 +411,16 @@ function App() {
             <h1 className="text-lg font-semibold tracking-wide text-white">{headerTitle}</h1>
             <a
               href="/"
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isHomePage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
+              }`}
+            >
+              Главная
+            </a>
+            <a
+              href="/list"
               className={`rounded-full px-3 py-2 text-sm font-medium transition ${
                 isListPage
                   ? 'bg-emerald-400 text-[#04231b]'
@@ -485,8 +506,77 @@ function App() {
             </select>
           </div>
         </header>
+        ) : null}
 
-        {textPageKey ? (
+        {isHomePage ? (
+          <section className="rounded-[32px] border border-white/60 bg-[#f2f2f4]/95 p-6 text-[#16161d] shadow-[0_35px_90px_rgba(10,20,16,0.35)] backdrop-blur-xl sm:p-8">
+            <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
+              <div className="max-w-2xl">
+                <p className="mb-3 inline-flex rounded-full border border-[#c9c9d3] bg-white px-3 py-1 text-[11px] uppercase tracking-[0.12em] text-[#5a5a68]">
+                  Trading Workspace
+                </p>
+                <h2 className="text-3xl font-semibold leading-tight text-[#111217] sm:text-5xl">
+                  Turn insights into action:
+                  <br />
+                  <span className="text-[#4a4a5a]">Discover your trading edge.</span>
+                </h2>
+                <p className="mt-4 max-w-xl text-sm text-[#4d4d5c] sm:text-base">
+                  Главная страница теперь работает как навигационный хаб: выбери нужный раздел и переходи к списку
+                  инструментов, аналитике, промпту или стратегии.
+                </p>
+              </div>
+              <a
+                href="/list"
+                className="rounded-full bg-[#111217] px-5 py-2 text-sm font-medium text-white transition hover:bg-[#000000]"
+              >
+                Open Workspace
+              </a>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <a
+                href="/list"
+                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#f4f7ff] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(58,85,209,0.18)]"
+              >
+                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">01</p>
+                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Список инструментов</h3>
+                <p className="mt-2 text-sm text-[#4f4f5e]">
+                  Управляй парами и биржами, добавляй и редактируй записи в рабочем списке.
+                </p>
+              </a>
+              <a
+                href="/analytics"
+                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#f2fdfb] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(16,185,129,0.18)]"
+              >
+                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">02</p>
+                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Аналитика</h3>
+                <p className="mt-2 text-sm text-[#4f4f5e]">
+                  Смотри динамику по датам и быстро оценивай активность в твоих наборах данных.
+                </p>
+              </a>
+              <a
+                href="/prompt"
+                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#f7f2ff] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(124,58,237,0.16)]"
+              >
+                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">03</p>
+                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Промпт</h3>
+                <p className="mt-2 text-sm text-[#4f4f5e]">
+                  Храни и редактируй основной системный промпт в одном месте.
+                </p>
+              </a>
+              <a
+                href="/strategy"
+                className="group rounded-3xl border border-[#dddddf] bg-gradient-to-br from-[#ffffff] to-[#fff6f1] p-5 transition hover:-translate-y-0.5 hover:shadow-[0_15px_40px_rgba(249,115,22,0.16)]"
+              >
+                <p className="text-xs uppercase tracking-[0.14em] text-[#6f6f7a]">04</p>
+                <h3 className="mt-2 text-2xl font-semibold text-[#111217]">Стратегия торговли</h3>
+                <p className="mt-2 text-sm text-[#4f4f5e]">
+                  Веди рабочую стратегию и обновляй правила входа, риска и сопровождения сделок.
+                </p>
+              </a>
+            </div>
+          </section>
+        ) : textPageKey ? (
           <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
             <div className="mb-6 border-b border-emerald-200/10 pb-4">
               <p className="mb-2 inline-flex rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-emerald-200">
