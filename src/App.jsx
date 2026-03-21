@@ -361,44 +361,60 @@ function App() {
       : isStrategyPage
         ? 'Стратегия торговли'
         : 'Список инструментов'
+  const pageKicker = isPromptPage ? 'Trading Prompt' : isStrategyPage ? 'Trading Strategy' : 'Trade Controller'
 
   return (
     <main
-      className="min-h-screen bg-[#202228] px-4 py-8 text-[var(--font-color)]"
+      className="relative min-h-screen overflow-hidden bg-[#060b0a] px-4 py-8 text-[var(--font-color)]"
       style={{ '--font-color': selectedColor }}
     >
-      <div className="mx-auto w-full max-w-6xl">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#3a3d46] bg-[#262931] px-4 py-3">
+      <div className="pointer-events-none absolute inset-0">
+        <div className="absolute left-1/2 top-[-120px] h-[420px] w-[420px] -translate-x-1/2 rounded-full bg-emerald-400/20 blur-[110px]" />
+        <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
+      </div>
+      <div className="relative mx-auto w-full max-w-6xl">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-[#0a1513]/75 px-4 py-3 shadow-[0_0_40px_rgba(16,185,129,0.08)] backdrop-blur-xl">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            <h1 className="text-lg font-semibold tracking-wide">{headerTitle}</h1>
+            <span className="rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-xs uppercase tracking-[0.2em] text-emerald-200">
+              {pageKicker}
+            </span>
+            <h1 className="text-lg font-semibold tracking-wide text-white">{headerTitle}</h1>
             <a
               href="/"
-              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                isListPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isListPage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
               }`}
             >
               Список
             </a>
             <a
               href="/analytics"
-              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                isAnalyticsPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isAnalyticsPage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
               }`}
             >
               Аналитика
             </a>
             <a
               href="/prompt"
-              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                isPromptPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isPromptPage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
               }`}
             >
               Промпт
             </a>
             <a
               href="/strategy"
-              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                isStrategyPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isStrategyPage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
               }`}
             >
               Стратегия
@@ -411,21 +427,21 @@ function App() {
                 setValue('listType', activeTab)
                 setIsCreateModalOpen(true)
               }}
-              className="rounded-md bg-[#4b5563] px-3 py-2 text-sm font-medium transition hover:bg-[#6b7280]"
+              className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300"
             >
               Добавить
             </button>
             ) : null}
           </div>
           <div className="flex items-center gap-3">
-            <label htmlFor="fontColor" className="text-sm text-[#9ca3af]">
+            <label htmlFor="fontColor" className="text-sm text-emerald-100/70">
               Цвет шрифта
             </label>
             <select
               id="fontColor"
               value={selectedColor}
               onChange={(event) => setSelectedColor(event.target.value)}
-              className="rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 text-sm outline-none transition focus:border-[#6b7280]"
+              className="rounded-full border border-emerald-200/30 bg-[#07100f] px-3 py-2 text-sm text-emerald-50 outline-none transition focus:border-emerald-300"
             >
               {fontColors.map((color) => (
                 <option key={color.value} value={color.value}>
@@ -437,26 +453,38 @@ function App() {
         </header>
 
         {textPageKey ? (
-          <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
-            <h2 className="mb-2 text-base font-semibold">
+          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+            <div className="mb-6 border-b border-emerald-200/10 pb-4">
+              <p className="mb-2 inline-flex rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-emerald-200">
+                AI Trading Assistant
+              </p>
+              <h2 className="mb-2 text-3xl font-semibold leading-tight text-white">
+                {isPromptPage ? 'Управление промптом' : 'База торговой стратегии'}
+              </h2>
+              <p className="max-w-2xl text-sm text-emerald-100/70">
+                Храни основной системный текст и торговые правила в едином интерфейсе. Изменения сохраняются в
+                базе и доступны сразу после обновления страницы.
+              </p>
+            </div>
+            <h3 className="mb-2 text-base font-semibold text-emerald-50">
               {isPromptPage ? 'Промпт' : 'Стратегия торговли'}
-            </h2>
-            <p className="mb-4 text-xs text-[#9ca3af]">
+            </h3>
+            <p className="mb-4 text-xs text-emerald-100/60">
               Редактируйте текст ниже и нажмите «Сохранить». Данные хранятся в базе.
             </p>
             {isTextPageLoading ? (
-              <p className="text-sm text-[#9ca3af]">Загрузка...</p>
+              <p className="text-sm text-emerald-100/60">Загрузка...</p>
             ) : (
               <>
                 <textarea
                   value={textPageContent}
                   onChange={(event) => setTextPageContent(event.target.value)}
                   rows={16}
-                  className="w-full resize-y rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 text-sm outline-none transition focus:border-[#6b7280]"
+                  className="w-full resize-y rounded-2xl border border-emerald-300/25 bg-[#040b0a]/90 px-4 py-3 text-sm text-emerald-50 outline-none transition focus:border-emerald-300 focus:shadow-[0_0_0_3px_rgba(52,211,153,0.2)]"
                   placeholder={isPromptPage ? 'Введите промпт...' : 'Опишите стратегию торговли...'}
                 />
                 <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-[#9ca3af]">
+                  <p className="text-xs text-emerald-100/60">
                     {textPageUpdatedAt
                       ? `Последнее сохранение: ${new Date(textPageUpdatedAt).toLocaleString('ru-RU')}`
                       : 'Ещё не сохранялось'}
@@ -465,7 +493,7 @@ function App() {
                     type="button"
                     onClick={handleSaveTextPage}
                     disabled={isTextPageSaving}
-                    className="rounded-md bg-[#4b5563] px-4 py-2 text-sm font-medium transition hover:bg-[#6b7280] disabled:opacity-60"
+                    className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] shadow-[0_12px_30px_rgba(16,185,129,0.3)] transition hover:bg-emerald-300 disabled:opacity-60"
                   >
                     {isTextPageSaving ? 'Сохранение...' : 'Сохранить'}
                   </button>
