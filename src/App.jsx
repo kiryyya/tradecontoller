@@ -30,6 +30,14 @@ const analyticsPeriods = [
   { label: 'Год', value: 'year' },
 ]
 const fontColorStorageKey = 'ui.fontColor'
+const themeHueStorageKey = 'ui.themeHue'
+const themeHues = [
+  { label: 'Изумрудный', value: '0deg' },
+  { label: 'Лазурный', value: '40deg' },
+  { label: 'Фиолетовый', value: '120deg' },
+  { label: 'Розовый', value: '170deg' },
+  { label: 'Золотой', value: '-70deg' },
+]
 
 const itemSchema = z.object({
   pair: z
@@ -100,6 +108,13 @@ function App() {
       return savedColor
     }
     return fontColors[0].value
+  })
+  const [selectedThemeHue, setSelectedThemeHue] = useState(() => {
+    const savedHue = localStorage.getItem(themeHueStorageKey)
+    if (savedHue && themeHues.some((hue) => hue.value === savedHue)) {
+      return savedHue
+    }
+    return themeHues[0].value
   })
 
   const defaultValues = useMemo(
@@ -246,6 +261,10 @@ function App() {
     localStorage.setItem(fontColorStorageKey, selectedColor)
   }, [selectedColor])
 
+  useEffect(() => {
+    localStorage.setItem(themeHueStorageKey, selectedThemeHue)
+  }, [selectedThemeHue])
+
   const onSubmit = async (values) => {
     setApiError('')
     setIsSubmitting(true)
@@ -372,7 +391,7 @@ function App() {
         <div className="absolute left-1/2 top-[-120px] h-[420px] w-[420px] -translate-x-1/2 rounded-full bg-emerald-400/20 blur-[110px]" />
         <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
-      <div className="relative mx-auto w-full max-w-6xl">
+      <div className="relative mx-auto w-full max-w-6xl" style={{ filter: `hue-rotate(${selectedThemeHue})` }}>
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-[#0a1513]/75 px-4 py-3 shadow-[0_0_40px_rgba(16,185,129,0.08)] backdrop-blur-xl">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-xs uppercase tracking-[0.2em] text-emerald-200">
@@ -433,7 +452,7 @@ function App() {
             </button>
             ) : null}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <label htmlFor="fontColor" className="text-sm text-emerald-100/70">
               Цвет шрифта
             </label>
@@ -446,6 +465,21 @@ function App() {
               {fontColors.map((color) => (
                 <option key={color.value} value={color.value}>
                   {color.label}
+                </option>
+              ))}
+            </select>
+            <label htmlFor="themeHue" className="text-sm text-emerald-100/70">
+              Оттенок темы
+            </label>
+            <select
+              id="themeHue"
+              value={selectedThemeHue}
+              onChange={(event) => setSelectedThemeHue(event.target.value)}
+              className="rounded-full border border-emerald-200/30 bg-[#07100f] px-3 py-2 text-sm text-emerald-50 outline-none transition focus:border-emerald-300"
+            >
+              {themeHues.map((hue) => (
+                <option key={hue.value} value={hue.value}>
+                  {hue.label}
                 </option>
               ))}
             </select>
@@ -502,23 +536,28 @@ function App() {
             )}
           </section>
         ) : isAnalyticsPage ? (
-          <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
-            <h2 className="mb-4 text-base font-semibold">Аналитика</h2>
+          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-white">Аналитика</h2>
+              <span className="rounded-full border border-emerald-300/35 bg-emerald-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.12em] text-emerald-200">
+                Live Stats
+              </span>
+            </div>
             {isAnalyticsLoading ? (
-              <p className="text-sm text-[#9ca3af]">Загрузка аналитики...</p>
+              <p className="text-sm text-emerald-100/60">Загрузка аналитики...</p>
             ) : (
               <>
-                <div className="mb-4 rounded-md border border-[#3f4350] bg-[#1f222a] p-4">
-                  <p className="text-xs text-[#9ca3af]">Общее число монет (все списки)</p>
-                  <p className="mt-1 text-3xl font-semibold">{analytics.totalCoins}</p>
+                <div className="mb-4 rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+                  <p className="text-xs text-emerald-100/60">Общее число монет (все списки)</p>
+                  <p className="mt-1 text-3xl font-semibold text-emerald-200">{analytics.totalCoins}</p>
                 </div>
-                <div className="rounded-md border border-[#3f4350] bg-[#1f222a] p-4">
+                <div className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
                   <div className="mb-3 flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium">Динамика по датам</p>
+                    <p className="text-sm font-medium text-emerald-50">Динамика по датам</p>
                     <select
                       value={analyticsPeriod}
                       onChange={(event) => setAnalyticsPeriod(event.target.value)}
-                      className="rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1 text-xs outline-none transition focus:border-[#6b7280]"
+                      className="rounded-full border border-emerald-300/35 bg-[#07100f] px-3 py-1 text-xs text-emerald-100 outline-none transition focus:border-emerald-300"
                     >
                       {analyticsPeriods.map((period) => (
                         <option key={period.value} value={period.value}>
@@ -528,33 +567,37 @@ function App() {
                     </select>
                   </div>
                   {chartData.length === 0 ? (
-                    <p className="text-xs text-[#9ca3af]">Пока нет данных для графика.</p>
+                    <p className="text-xs text-emerald-100/60">Пока нет данных для графика.</p>
                   ) : (
                     <>
-                      <div className="h-56 w-full rounded bg-[#171920] p-2">
+                      <div className="h-56 w-full rounded-xl border border-emerald-300/20 bg-[#020706] p-2">
                         <ResponsiveContainer width="100%" height="100%">
                           <LineChart data={chartData}>
-                            <CartesianGrid strokeDasharray="3 3" stroke="#2b2e36" />
-                            <XAxis dataKey="date" stroke="#9ca3af" tick={{ fill: '#9ca3af', fontSize: 11 }} />
-                            <YAxis allowDecimals={false} stroke="#9ca3af" tick={{ fill: '#9ca3af', fontSize: 11 }} />
+                            <CartesianGrid strokeDasharray="3 3" stroke="#15493b" />
+                            <XAxis dataKey="date" stroke="#7dd3b7" tick={{ fill: '#a7f3d0', fontSize: 11 }} />
+                            <YAxis
+                              allowDecimals={false}
+                              stroke="#7dd3b7"
+                              tick={{ fill: '#a7f3d0', fontSize: 11 }}
+                            />
                             <Tooltip
                               contentStyle={{
-                                backgroundColor: '#1f222a',
-                                border: '1px solid #3f4350',
+                                backgroundColor: '#05100e',
+                                border: '1px solid #2b7c67',
                                 borderRadius: '8px',
-                                color: '#E5E7EB',
+                                color: '#d1fae5',
                               }}
-                              labelStyle={{ color: '#E5E7EB' }}
+                              labelStyle={{ color: '#d1fae5' }}
                               formatter={(value) => [`${value}`, 'Монет']}
                               labelFormatter={(label) => `Дата: ${label}`}
                             />
                             <Line
                               type="monotone"
                               dataKey="count"
-                              stroke="#60A5FA"
+                              stroke="#34d399"
                               strokeWidth={2}
-                              dot={{ r: 4, fill: '#93C5FD' }}
-                              activeDot={{ r: 6 }}
+                              dot={{ r: 4, fill: '#6ee7b7' }}
+                              activeDot={{ r: 6, fill: '#bbf7d0' }}
                             />
                           </LineChart>
                         </ResponsiveContainer>
@@ -563,7 +606,7 @@ function App() {
                         {chartData.map((point) => (
                           <span
                             key={point.date}
-                            className="rounded bg-[#2b2e36] px-2 py-1 text-[10px] text-[#9ca3af]"
+                            className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2 py-1 text-[10px] text-emerald-100/80"
                           >
                             {point.date}: {point.count}
                           </span>
@@ -576,17 +619,17 @@ function App() {
             )}
           </section>
         ) : (
-        <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
+        <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
           <div className="mb-3 flex gap-2">
             {listTabs.map((tab) => (
               <button
                 key={tab.value}
                 type="button"
                 onClick={() => setActiveTab(tab.value)}
-                className={`rounded-md px-3 py-1.5 text-xs font-medium transition ${
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
                   activeTab === tab.value
-                    ? 'bg-[#6b7280] text-white'
-                    : 'border border-[#4b4f5c] bg-transparent text-[#9ca3af] hover:bg-[#2a2d36]'
+                    ? 'bg-emerald-400 text-[#04231b]'
+                    : 'border border-emerald-300/35 bg-transparent text-emerald-100/80 hover:bg-emerald-400/10'
                 }`}
               >
                 {tab.label}
@@ -594,36 +637,36 @@ function App() {
             ))}
           </div>
           <div className="mb-4 flex items-center justify-between">
-            <h2 className="text-base font-semibold">Список</h2>
-            <span className="rounded-md border border-[#4b4f5c] bg-[#1f222a] px-2 py-1 text-xs text-[#9ca3af]">
+            <h2 className="text-base font-semibold text-white">Список</h2>
+            <span className="rounded-full border border-emerald-300/30 bg-emerald-400/10 px-3 py-1 text-xs text-emerald-100/80">
               Всего: {items.length}
             </span>
           </div>
-          <div className="mb-4 rounded-md border border-[#3f4350] bg-[#1f222a] p-3">
+          <div className="mb-4 rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-3">
             <input
               type="text"
               placeholder="Поиск по паре или бирже"
               value={searchDraft}
               onChange={(event) => setSearchDraft(event.target.value)}
-              className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-2 py-1.5 text-xs outline-none transition focus:border-[#6b7280]"
+              className="w-full rounded-full border border-emerald-300/30 bg-[#07100f] px-3 py-2 text-xs text-emerald-50 outline-none transition focus:border-emerald-300"
             />
           </div>
           {isLoading ? (
-            <p className="text-sm text-[#9ca3af]">Загрузка...</p>
+            <p className="text-sm text-emerald-100/60">Загрузка...</p>
           ) : items.length === 0 ? (
-            <p className="text-sm text-[#9ca3af]">Пока список пуст. Нажмите "Добавить" в шапке.</p>
+            <p className="text-sm text-emerald-100/60">Пока список пуст. Нажмите "Добавить" в шапке.</p>
           ) : (
             <ul className="space-y-3">
               {items.map((item) => (
                 <li
                   key={item.id}
-                  className="rounded-lg border border-[#3f4350] bg-[#1f222a] px-3 py-2"
+                  className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 px-3 py-2 transition hover:border-emerald-300/35"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <p className="text-sm font-semibold">{item.pair}</p>
-                        <span className="rounded bg-[#2b2e36] px-2 py-0.5 text-xs text-[#9ca3af]">
+                        <p className="text-sm font-semibold text-emerald-50">{item.pair}</p>
+                        <span className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2 py-0.5 text-xs text-emerald-100/80">
                           {item.exchange}
                         </span>
                       </div>
@@ -631,11 +674,11 @@ function App() {
                         href={item.link}
                         target="_blank"
                         rel="noreferrer"
-                        className="mt-1 block truncate text-xs text-blue-300 hover:text-blue-200"
+                        className="mt-1 block truncate text-xs text-emerald-300 hover:text-emerald-200"
                       >
                         {item.link}
                       </a>
-                      <p className="mt-1 text-xs text-[#9ca3af]">
+                      <p className="mt-1 text-xs text-emerald-100/60">
                         {new Date(item.created_at).toLocaleString('ru-RU')}
                       </p>
                     </div>
@@ -643,7 +686,7 @@ function App() {
                       type="button"
                       aria-label="Редактировать элемент"
                       onClick={() => openEditModal(item)}
-                      className="rounded-md border border-[#4b4f5c] p-2 text-[#9ca3af] transition hover:bg-[#2a2d36]"
+                      className="rounded-full border border-emerald-300/35 p-2 text-emerald-100/80 transition hover:bg-emerald-400/10"
                     >
                       <span className={`inline-block ${spinningGearId === item.id ? 'animate-spin' : ''}`}>
                         ⚙
