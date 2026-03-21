@@ -149,6 +149,75 @@ app.get('/api/analytics', async (req, res) => {
   }
 })
 
+const allowedPageKeys = ['prompt', 'strategy']
+
+const pageContentSchema = z.object({
+  content: z.string().max(50000),
+})
+
+app.get('/api/pages/:key', async (req, res) => {
+  const key = req.params.key
+  if (!allowedPageKeys.includes(key)) {
+    return res.status(404).json({ message: 'Страница не найдена' })
+  }
+
+  try {
+    const result = await pool.query(
+      'SELECT page_key, body, updated_at FROM page_contents WHERE page_key = $1',
+      [key],
+    )
+    if (result.rowCount === 0) {
+      return res.json({ key, content: '', updatedAt: null })
+    }
+    const row = result.rows[0]
+    return res.json({
+      key: row.page_key,
+      content: row.body,
+      updatedAt: row.updated_at,
+    })
+  } catch (error) {
+    console.error('GET /api/pages/:key failed:', error)
+    return res.status(500).json({ message: 'Не удалось загрузить текст страницы' })
+  }
+})
+
+app.put('/api/pages/:key', async (req, res) => {
+  const key = req.params.key
+  if (!allowedPageKeys.includes(key)) {
+    return res.status(404).json({ message: 'Страница не найдена' })
+  }
+
+  const parsed = pageContentSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  try {
+    const result = await pool.query(
+      `
+      INSERT INTO page_contents (page_key, body, updated_at)
+      VALUES ($1, $2, NOW())
+      ON CONFLICT (page_key) DO UPDATE
+      SET body = EXCLUDED.body, updated_at = NOW()
+      RETURNING page_key, body, updated_at
+      `,
+      [key, parsed.data.content],
+    )
+    const row = result.rows[0]
+    return res.json({
+      key: row.page_key,
+      content: row.body,
+      updatedAt: row.updated_at,
+    })
+  } catch (error) {
+    console.error('PUT /api/pages/:key failed:', error)
+    return res.status(500).json({ message: 'Не удалось сохранить текст страницы' })
+  }
+})
+
 app.post('/api/items', async (req, res) => {
   const parsed = createItemSchema.safeParse(req.body)
 

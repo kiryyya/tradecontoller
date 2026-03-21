@@ -38,6 +38,19 @@ const createListTypeCheckQuery = `
   $$;
 `
 
+const createPageContentsTableQuery = `
+  CREATE TABLE IF NOT EXISTS page_contents (
+    page_key TEXT PRIMARY KEY,
+    body TEXT NOT NULL DEFAULT '',
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`
+
+const seedPageContentsQuery = `
+  INSERT INTO page_contents (page_key, body) VALUES ('prompt', ''), ('strategy', '')
+  ON CONFLICT (page_key) DO NOTHING;
+`
+
 async function initDb() {
   try {
     await pool.query(createUsersTableQuery)
@@ -45,6 +58,8 @@ async function initDb() {
     await pool.query(dropLegacyUniqueIndexQuery)
     await pool.query(createItemsListUniqueIndexQuery)
     await pool.query(createListTypeCheckQuery)
+    await pool.query(createPageContentsTableQuery)
+    await pool.query(seedPageContentsQuery)
     console.log('Database initialized: items table is ready.')
   } catch (error) {
     console.error('Failed to initialize database:', error)

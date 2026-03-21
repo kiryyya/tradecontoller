@@ -62,7 +62,13 @@ function toDatetimeLocalValue(isoValue) {
 }
 
 function App() {
-  const isAnalyticsPage = typeof window !== 'undefined' && window.location.pathname === '/analytics'
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
+  const isListPage = pathname === '/' || pathname === ''
+  const isAnalyticsPage = pathname === '/analytics'
+  const isPromptPage = pathname === '/prompt'
+  const isStrategyPage = pathname === '/strategy'
+  const textPageKey = isPromptPage ? 'prompt' : isStrategyPage ? 'strategy' : null
+
   const [items, setItems] = useState([])
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
@@ -84,6 +90,10 @@ function App() {
   const [analytics, setAnalytics] = useState({ totalCoins: 0, byDate: [] })
   const [analyticsPeriod, setAnalyticsPeriod] = useState('day')
   const [isAnalyticsLoading, setIsAnalyticsLoading] = useState(false)
+  const [textPageContent, setTextPageContent] = useState('')
+  const [textPageUpdatedAt, setTextPageUpdatedAt] = useState(null)
+  const [isTextPageLoading, setIsTextPageLoading] = useState(false)
+  const [isTextPageSaving, setIsTextPageSaving] = useState(false)
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
     if (savedColor && fontColors.some((color) => color.value === savedColor)) {
@@ -146,8 +156,11 @@ function App() {
   }, [searchDraft])
 
   useEffect(() => {
+    if (!isListPage) {
+      return
+    }
     loadItems({ search: debouncedSearch, listType: activeTab })
-  }, [activeTab, debouncedSearch, loadItems])
+  }, [activeTab, debouncedSearch, isListPage, loadItems])
 
   useEffect(() => {
     if (!isAnalyticsPage) {
@@ -189,6 +202,45 @@ function App() {
       cancelled = true
     }
   }, [analyticsPeriod, isAnalyticsPage])
+
+  useEffect(() => {
+    if (!textPageKey) {
+      return
+    }
+
+    let cancelled = false
+
+    const loadTextPage = async () => {
+      setIsTextPageLoading(true)
+      setApiError('')
+
+      try {
+        const response = await fetch(`/api/pages/${textPageKey}`)
+        if (!response.ok) {
+          throw new Error('Не удалось загрузить текст страницы')
+        }
+        const data = await response.json()
+        if (!cancelled) {
+          setTextPageContent(data.content ?? '')
+          setTextPageUpdatedAt(data.updatedAt ?? null)
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setApiError(error.message)
+        }
+      } finally {
+        if (!cancelled) {
+          setIsTextPageLoading(false)
+        }
+      }
+    }
+
+    loadTextPage()
+
+    return () => {
+      cancelled = true
+    }
+  }, [textPageKey])
 
   useEffect(() => {
     localStorage.setItem(fontColorStorageKey, selectedColor)
@@ -273,7 +325,42 @@ function App() {
     }
   }
 
+  const handleSaveTextPage = async () => {
+    if (!textPageKey) {
+      return
+    }
+    setApiError('')
+    setIsTextPageSaving(true)
+
+    try {
+      const response = await fetch(`/api/pages/${textPageKey}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ content: textPageContent }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось сохранить текст')
+      }
+      setTextPageUpdatedAt(payload.updatedAt ?? null)
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setIsTextPageSaving(false)
+    }
+  }
+
   const chartData = analytics.byDate
+
+  const headerTitle = isAnalyticsPage
+    ? 'Аналитика'
+    : isPromptPage
+      ? 'Промпт'
+      : isStrategyPage
+        ? 'Стратегия торговли'
+        : 'Список инструментов'
 
   return (
     <main
@@ -281,13 +368,13 @@ function App() {
       style={{ '--font-color': selectedColor }}
     >
       <div className="mx-auto w-full max-w-6xl">
-        <header className="mb-6 flex items-center justify-between rounded-xl border border-[#3a3d46] bg-[#262931] px-4 py-3">
-          <div className="flex items-center gap-3">
-            <h1 className="text-lg font-semibold tracking-wide">Список инструментов</h1>
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#3a3d46] bg-[#262931] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <h1 className="text-lg font-semibold tracking-wide">{headerTitle}</h1>
             <a
               href="/"
               className={`rounded-md px-3 py-2 text-sm font-medium transition ${
-                !isAnalyticsPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+                isListPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
               }`}
             >
               Список
@@ -300,7 +387,23 @@ function App() {
             >
               Аналитика
             </a>
-            {!isAnalyticsPage ? (
+            <a
+              href="/prompt"
+              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
+                isPromptPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              }`}
+            >
+              Промпт
+            </a>
+            <a
+              href="/strategy"
+              className={`rounded-md px-3 py-2 text-sm font-medium transition ${
+                isStrategyPage ? 'bg-[#6b7280]' : 'border border-[#4b4f5c] hover:bg-[#2a2d36]'
+              }`}
+            >
+              Стратегия
+            </a>
+            {isListPage ? (
             <button
               type="button"
               onClick={() => {
@@ -333,7 +436,44 @@ function App() {
           </div>
         </header>
 
-        {isAnalyticsPage ? (
+        {textPageKey ? (
+          <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
+            <h2 className="mb-2 text-base font-semibold">
+              {isPromptPage ? 'Промпт' : 'Стратегия торговли'}
+            </h2>
+            <p className="mb-4 text-xs text-[#9ca3af]">
+              Редактируйте текст ниже и нажмите «Сохранить». Данные хранятся в базе.
+            </p>
+            {isTextPageLoading ? (
+              <p className="text-sm text-[#9ca3af]">Загрузка...</p>
+            ) : (
+              <>
+                <textarea
+                  value={textPageContent}
+                  onChange={(event) => setTextPageContent(event.target.value)}
+                  rows={16}
+                  className="w-full resize-y rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 text-sm outline-none transition focus:border-[#6b7280]"
+                  placeholder={isPromptPage ? 'Введите промпт...' : 'Опишите стратегию торговли...'}
+                />
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[#9ca3af]">
+                    {textPageUpdatedAt
+                      ? `Последнее сохранение: ${new Date(textPageUpdatedAt).toLocaleString('ru-RU')}`
+                      : 'Ещё не сохранялось'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSaveTextPage}
+                    disabled={isTextPageSaving}
+                    className="rounded-md bg-[#4b5563] px-4 py-2 text-sm font-medium transition hover:bg-[#6b7280] disabled:opacity-60"
+                  >
+                    {isTextPageSaving ? 'Сохранение...' : 'Сохранить'}
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+        ) : isAnalyticsPage ? (
           <section className="rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
             <h2 className="mb-4 text-base font-semibold">Аналитика</h2>
             {isAnalyticsLoading ? (
@@ -494,7 +634,7 @@ function App() {
           </p>
         ) : null}
       </div>
-      {!isAnalyticsPage && isCreateModalOpen ? (
+      {isListPage && isCreateModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
           <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
             <div className="mb-4 flex items-center justify-between">
@@ -587,7 +727,7 @@ function App() {
           </div>
         </div>
       ) : null}
-      {!isAnalyticsPage && isEditModalOpen ? (
+      {isListPage && isEditModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
           <div className="w-full max-w-md rounded-xl border border-[#3a3d46] bg-[#262931] p-4">
             <div className="mb-4 flex items-center justify-between">

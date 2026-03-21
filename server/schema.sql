@@ -20,3 +20,12 @@ BEGIN
   END IF;
 END
 $$;
+
+CREATE TABLE IF NOT EXISTS page_contents (
+  page_key TEXT PRIMARY KEY,
+  body TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO page_contents (page_key, body) VALUES ('prompt', ''), ('strategy', '')
+ON CONFLICT (page_key) DO NOTHING;
