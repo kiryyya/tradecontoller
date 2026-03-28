@@ -56,6 +56,30 @@ const addIsActualColumnQuery = `
   ADD COLUMN IF NOT EXISTS is_actual BOOLEAN NOT NULL DEFAULT FALSE;
 `
 
+const createKnowledgeSectionsTableQuery = `
+  CREATE TABLE IF NOT EXISTS knowledge_sections (
+    id SERIAL PRIMARY KEY,
+    title TEXT NOT NULL,
+    sort_order INT NOT NULL DEFAULT 0,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`
+
+const createKnowledgeArticlesTableQuery = `
+  CREATE TABLE IF NOT EXISTS knowledge_articles (
+    id SERIAL PRIMARY KEY,
+    section_id INT NOT NULL REFERENCES knowledge_sections(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`
+
+const createKnowledgeArticlesIndexQuery = `
+  CREATE INDEX IF NOT EXISTS knowledge_articles_section_id_idx ON knowledge_articles(section_id);
+`
+
 async function initDb() {
   try {
     await pool.query(createUsersTableQuery)
@@ -66,6 +90,9 @@ async function initDb() {
     await pool.query(createListTypeCheckQuery)
     await pool.query(createPageContentsTableQuery)
     await pool.query(seedPageContentsQuery)
+    await pool.query(createKnowledgeSectionsTableQuery)
+    await pool.query(createKnowledgeArticlesTableQuery)
+    await pool.query(createKnowledgeArticlesIndexQuery)
     console.log('Database initialized: items table is ready.')
   } catch (error) {
     console.error('Failed to initialize database:', error)

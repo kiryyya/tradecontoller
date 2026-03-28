@@ -76,6 +76,7 @@ function App() {
   const isAnalyticsPage = pathname === '/analytics'
   const isRulesPage = pathname === '/rules' || pathname === '/prompt'
   const isStrategyPage = pathname === '/strategy'
+  const isKnowledgePage = pathname === '/knowledge'
   const isInnerPage = !isHomePage
   const textPageKey = isRulesPage ? 'prompt' : isStrategyPage ? 'strategy' : null
 
@@ -112,6 +113,21 @@ function App() {
   const [chatSending, setChatSending] = useState(false)
   const [chatLastUser, setChatLastUser] = useState('')
   const [chatLastAssistant, setChatLastAssistant] = useState('')
+  const [knowledgeSections, setKnowledgeSections] = useState([])
+  const [knowledgeArticles, setKnowledgeArticles] = useState([])
+  const [knowledgeSelectedSectionId, setKnowledgeSelectedSectionId] = useState(null)
+  const [knowledgeLoadingSections, setKnowledgeLoadingSections] = useState(false)
+  const [knowledgeLoadingArticles, setKnowledgeLoadingArticles] = useState(false)
+  const [knowledgeSearchDraft, setKnowledgeSearchDraft] = useState('')
+  const [knowledgeDebouncedSearch, setKnowledgeDebouncedSearch] = useState('')
+  const [knowledgeSearchResults, setKnowledgeSearchResults] = useState(null)
+  const [knowledgeSearching, setKnowledgeSearching] = useState(false)
+  const [isKnowledgeSectionModalOpen, setIsKnowledgeSectionModalOpen] = useState(false)
+  const [newKnowledgeSectionTitle, setNewKnowledgeSectionTitle] = useState('')
+  const [isKnowledgeArticleModalOpen, setIsKnowledgeArticleModalOpen] = useState(false)
+  const [knowledgeArticleForm, setKnowledgeArticleForm] = useState({ title: '', body: '' })
+  const [knowledgeEditingArticle, setKnowledgeEditingArticle] = useState(null)
+  const [knowledgeSaving, setKnowledgeSaving] = useState(false)
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
     if (savedColor && fontColors.some((color) => color.value === savedColor)) {
@@ -172,6 +188,52 @@ function App() {
     }
   }, [])
 
+  const loadKnowledgeSections = useCallback(async () => {
+    setKnowledgeLoadingSections(true)
+    setApiError('')
+    try {
+      const response = await fetch('/api/knowledge/sections')
+      if (!response.ok) {
+        throw new Error('Не удалось загрузить разделы базы знаний')
+      }
+      const data = await response.json()
+      setKnowledgeSections(Array.isArray(data) ? data : [])
+      setKnowledgeSelectedSectionId((prev) => {
+        if (prev && data.some((s) => s.id === prev)) {
+          return prev
+        }
+        return data[0]?.id ?? null
+      })
+    } catch (error) {
+      setApiError(error.message)
+      setKnowledgeSections([])
+    } finally {
+      setKnowledgeLoadingSections(false)
+    }
+  }, [])
+
+  const loadKnowledgeArticles = useCallback(async (sectionId) => {
+    if (sectionId == null) {
+      setKnowledgeArticles([])
+      return
+    }
+    setKnowledgeLoadingArticles(true)
+    setApiError('')
+    try {
+      const response = await fetch(`/api/knowledge/sections/${sectionId}/articles`)
+      if (!response.ok) {
+        throw new Error('Не удалось загрузить записи раздела')
+      }
+      const data = await response.json()
+      setKnowledgeArticles(Array.isArray(data) ? data : [])
+    } catch (error) {
+      setApiError(error.message)
+      setKnowledgeArticles([])
+    } finally {
+      setKnowledgeLoadingArticles(false)
+    }
+  }, [])
+
   useEffect(() => {
     const timeoutId = setTimeout(() => {
       setDebouncedSearch(searchDraft)
@@ -179,6 +241,67 @@ function App() {
 
     return () => clearTimeout(timeoutId)
   }, [searchDraft])
+
+  useEffect(() => {
+    const timeoutId = setTimeout(() => {
+      setKnowledgeDebouncedSearch(knowledgeSearchDraft)
+    }, 400)
+    return () => clearTimeout(timeoutId)
+  }, [knowledgeSearchDraft])
+
+  useEffect(() => {
+    if (!isKnowledgePage) {
+      return
+    }
+    loadKnowledgeSections()
+  }, [isKnowledgePage, loadKnowledgeSections])
+
+  useEffect(() => {
+    if (!isKnowledgePage || knowledgeSelectedSectionId == null) {
+      return
+    }
+    loadKnowledgeArticles(knowledgeSelectedSectionId)
+  }, [isKnowledgePage, knowledgeSelectedSectionId, loadKnowledgeArticles])
+
+  useEffect(() => {
+    if (!isKnowledgePage) {
+      return
+    }
+    const q = knowledgeDebouncedSearch.trim()
+    if (!q) {
+      setKnowledgeSearchResults(null)
+      setKnowledgeSearching(false)
+      return
+    }
+    let cancelled = false
+    const run = async () => {
+      setKnowledgeSearching(true)
+      setApiError('')
+      try {
+        const response = await fetch(`/api/knowledge/search?q=${encodeURIComponent(q)}`)
+        if (!response.ok) {
+          throw new Error('Не удалось выполнить поиск')
+        }
+        const data = await response.json()
+        if (!cancelled) {
+          setKnowledgeSearchResults(Array.isArray(data.results) ? data.results : [])
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setApiError(error.message)
+          setKnowledgeSearchResults([])
+        }
+      } finally {
+        if (!cancelled) {
+          setKnowledgeSearching(false)
+        }
+      }
+    }
+    run()
+    return () => {
+      cancelled = true
+    }
+  }, [isKnowledgePage, knowledgeDebouncedSearch])
 
   useEffect(() => {
     if (!isListPage) {
@@ -456,22 +579,161 @@ function App() {
 
   const chartData = analytics.byDate
 
+  const handleSelectKnowledgeSection = (id) => {
+    setKnowledgeSelectedSectionId(id)
+    setKnowledgeSearchDraft('')
+    setKnowledgeDebouncedSearch('')
+    setKnowledgeSearchResults(null)
+  }
+
+  const handleCreateKnowledgeSection = async () => {
+    const title = newKnowledgeSectionTitle.trim()
+    if (!title) {
+      return
+    }
+    setKnowledgeSaving(true)
+    setApiError('')
+    try {
+      const response = await fetch('/api/knowledge/sections', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось создать раздел')
+      }
+      setIsKnowledgeSectionModalOpen(false)
+      setNewKnowledgeSectionTitle('')
+      await loadKnowledgeSections()
+      setKnowledgeSelectedSectionId(payload.id)
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setKnowledgeSaving(false)
+    }
+  }
+
+  const handleDeleteKnowledgeSection = async (id) => {
+    if (!window.confirm('Удалить раздел и все записи в нём?')) {
+      return
+    }
+    setApiError('')
+    try {
+      const response = await fetch(`/api/knowledge/sections/${id}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message ?? 'Не удалось удалить раздел')
+      }
+      if (knowledgeSelectedSectionId === id) {
+        setKnowledgeSelectedSectionId(null)
+      }
+      await loadKnowledgeSections()
+    } catch (error) {
+      setApiError(error.message)
+    }
+  }
+
+  const openNewKnowledgeArticle = () => {
+    if (knowledgeSelectedSectionId == null) {
+      return
+    }
+    setKnowledgeEditingArticle(null)
+    setKnowledgeArticleForm({ title: '', body: '' })
+    setIsKnowledgeArticleModalOpen(true)
+  }
+
+  const openEditKnowledgeArticle = (article) => {
+    setKnowledgeEditingArticle(article)
+    setKnowledgeArticleForm({ title: article.title, body: article.body })
+    setIsKnowledgeArticleModalOpen(true)
+  }
+
+  const handleSaveKnowledgeArticle = async () => {
+    const title = knowledgeArticleForm.title.trim()
+    if (!title) {
+      return
+    }
+    setKnowledgeSaving(true)
+    setApiError('')
+    try {
+      if (knowledgeEditingArticle) {
+        const response = await fetch(`/api/knowledge/articles/${knowledgeEditingArticle.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            body: knowledgeArticleForm.body,
+          }),
+        })
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'Не удалось сохранить запись')
+        }
+      } else {
+        const response = await fetch('/api/knowledge/articles', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sectionId: knowledgeSelectedSectionId,
+            title,
+            body: knowledgeArticleForm.body,
+          }),
+        })
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'Не удалось создать запись')
+        }
+      }
+      setIsKnowledgeArticleModalOpen(false)
+      setKnowledgeEditingArticle(null)
+      await loadKnowledgeArticles(knowledgeSelectedSectionId)
+      await loadKnowledgeSections()
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setKnowledgeSaving(false)
+    }
+  }
+
+  const handleDeleteKnowledgeArticle = async (id) => {
+    if (!window.confirm('Удалить эту запись?')) {
+      return
+    }
+    setApiError('')
+    try {
+      const response = await fetch(`/api/knowledge/articles/${id}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message ?? 'Не удалось удалить запись')
+      }
+      await loadKnowledgeArticles(knowledgeSelectedSectionId)
+      await loadKnowledgeSections()
+    } catch (error) {
+      setApiError(error.message)
+    }
+  }
+
   const headerTitle = isAnalyticsPage
     ? 'Аналитика'
+    : isKnowledgePage
+      ? 'База знаний'
+      : isRulesPage
+        ? 'Правила'
+        : isStrategyPage
+          ? 'Стратегия торговли'
+          : isListPage
+            ? 'Список инструментов'
+            : 'Trade Controller'
+  const pageKicker = isKnowledgePage
+    ? 'Knowledge Base'
     : isRulesPage
-      ? 'Правила'
+      ? 'Trading Rules'
       : isStrategyPage
-        ? 'Стратегия торговли'
-        : isListPage
-          ? 'Список инструментов'
+        ? 'Trading Strategy'
+        : isAnalyticsPage
+          ? 'Trading Analytics'
           : 'Trade Controller'
-  const pageKicker = isRulesPage
-    ? 'Trading Rules'
-    : isStrategyPage
-      ? 'Trading Strategy'
-      : isAnalyticsPage
-        ? 'Trading Analytics'
-        : 'Trade Controller'
 
   return (
     <main
@@ -483,7 +745,7 @@ function App() {
         <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
       <div
-        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage ? 'max-w-7xl' : 'max-w-6xl'}`}
+        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage || isKnowledgePage ? 'max-w-7xl' : 'max-w-6xl'}`}
         style={{ filter: `hue-rotate(${selectedThemeHue})` }}
       >
         {isInnerPage ? (
@@ -542,6 +804,16 @@ function App() {
               }`}
             >
               Стратегия
+            </a>
+            <a
+              href="/knowledge"
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isKnowledgePage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
+              }`}
+            >
+              База знаний
             </a>
             {isListPage ? (
             <button
@@ -602,11 +874,11 @@ function App() {
                 ◎
               </span>
               <h2 className="text-2xl font-semibold text-white sm:text-3xl">Trade Controller</h2>
-              <p className="max-w-md text-sm text-emerald-100/65">
-                Выбери раздел — откроется рабочая страница со списком, аналитикой, правилами или стратегией.
+              <p className="max-w-lg text-sm text-emerald-100/65">
+                Выбери раздел — список, аналитика, правила, стратегия или база знаний с разделами и поиском.
               </p>
             </div>
-            <div className="grid min-h-[calc(100vh-12rem)] grid-cols-1 gap-4 sm:min-h-[28rem] md:grid-cols-2 md:gap-5">
+            <div className="grid min-h-[calc(100vh-14rem)] grid-cols-1 gap-4 sm:min-h-[26rem] md:grid-cols-2 md:gap-5 lg:grid-cols-3">
               <a
                 href="/list"
                 className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8"
@@ -654,6 +926,19 @@ function App() {
                 <span className="text-2xl font-semibold text-white sm:text-3xl">Стратегия</span>
                 <span className="mt-2 text-sm text-emerald-100/65">
                   Описание торговой стратегии в одном месте, с сохранением в базу.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
+              </a>
+              <a
+                href="/knowledge"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8 lg:col-span-1"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">05</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">База знаний</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  Разделы и заметки: общий поиск по ключевым словам и фразам во всех текстах.
                 </span>
                 <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
                   Перейти →
@@ -909,6 +1194,210 @@ function App() {
                 </div>
               </>
             )}
+          </section>
+        ) : isKnowledgePage ? (
+          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+            <div className="mb-5 border-b border-emerald-200/10 pb-4">
+              <h2 className="text-xl font-semibold text-white">База знаний</h2>
+              <p className="mt-1 text-sm text-emerald-100/65">
+                Разделы слева, записи справа. Поиск ищет по заголовкам и текстам записей и по названиям разделов;
+                несколько слов — все должны встречаться (И).
+              </p>
+            </div>
+            <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <input
+                type="search"
+                value={knowledgeSearchDraft}
+                onChange={(event) => setKnowledgeSearchDraft(event.target.value)}
+                placeholder="Поиск по всей базе (слова или фраза)…"
+                className="w-full flex-1 rounded-full border border-emerald-300/30 bg-[#040b0a]/90 px-4 py-2 text-sm text-emerald-50 outline-none transition focus:border-emerald-300"
+              />
+              {knowledgeSearchDraft.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setKnowledgeSearchDraft('')
+                    setKnowledgeDebouncedSearch('')
+                    setKnowledgeSearchResults(null)
+                  }}
+                  className="rounded-full border border-emerald-300/35 px-4 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
+                >
+                  Сбросить поиск
+                </button>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-5 lg:flex-row">
+              <aside className="w-full shrink-0 lg:w-64">
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium uppercase tracking-wide text-emerald-200/80">Разделы</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewKnowledgeSectionTitle('')
+                      setIsKnowledgeSectionModalOpen(true)
+                    }}
+                    className="rounded-full bg-emerald-400/90 px-3 py-1 text-xs font-semibold text-[#04231b] hover:bg-emerald-300"
+                  >
+                    + Раздел
+                  </button>
+                </div>
+                {knowledgeLoadingSections ? (
+                  <p className="text-sm text-emerald-100/60">Загрузка…</p>
+                ) : knowledgeSections.length === 0 ? (
+                  <p className="text-sm text-emerald-100/60">Нет разделов. Создай первый.</p>
+                ) : (
+                  <ul className="space-y-1">
+                    {knowledgeSections.map((section) => (
+                      <li key={section.id} className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectKnowledgeSection(section.id)}
+                          className={`min-w-0 flex-1 rounded-xl border px-3 py-2 text-left text-sm transition ${
+                            knowledgeSelectedSectionId === section.id
+                              ? 'border-emerald-400/50 bg-emerald-400/15 text-emerald-50'
+                              : 'border-emerald-300/20 bg-[#040b0a]/80 text-emerald-100/90 hover:border-emerald-300/35'
+                          }`}
+                        >
+                          <span className="block truncate font-medium">{section.title}</span>
+                          <span className="text-[10px] text-emerald-100/50">{section.articleCount ?? 0} записей</span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Удалить раздел"
+                          onClick={() => handleDeleteKnowledgeSection(section.id)}
+                          className="shrink-0 rounded-lg border border-red-500/30 px-2 py-2 text-xs text-red-300 hover:bg-red-950/40"
+                        >
+                          ×
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </aside>
+              <div className="min-w-0 flex-1">
+                {knowledgeDebouncedSearch.trim() ? (
+                  <>
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h3 className="text-base font-semibold text-emerald-50">Результаты поиска</h3>
+                      {knowledgeSearching ? (
+                        <span className="text-xs text-emerald-100/60">Ищем…</span>
+                      ) : (
+                        <span className="text-xs text-emerald-100/60">
+                          {(knowledgeSearchResults ?? []).length} совпад.
+                        </span>
+                      )}
+                    </div>
+                    {!knowledgeSearching && (knowledgeSearchResults ?? []).length === 0 ? (
+                      <p className="text-sm text-emerald-100/60">Ничего не найдено.</p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {(knowledgeSearchResults ?? []).map((hit) => (
+                          <li
+                            key={hit.id}
+                            className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-3"
+                          >
+                            <p className="text-[10px] uppercase tracking-wide text-emerald-200/60">
+                              {hit.sectionTitle}
+                            </p>
+                            <p className="font-medium text-emerald-50">{hit.title}</p>
+                            <p className="mt-1 whitespace-pre-wrap text-xs text-emerald-100/75">
+                              {hit.bodyPreview}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleSelectKnowledgeSection(hit.sectionId)
+                                setKnowledgeSearchDraft('')
+                                setKnowledgeDebouncedSearch('')
+                                setKnowledgeSearchResults(null)
+                                const full = knowledgeArticles.find((a) => a.id === hit.id)
+                                if (full) {
+                                  openEditKnowledgeArticle(full)
+                                } else {
+                                  fetch(`/api/knowledge/sections/${hit.sectionId}/articles`)
+                                    .then((r) => r.json())
+                                    .then((arts) => {
+                                      const a = arts.find((x) => x.id === hit.id)
+                                      if (a) {
+                                        openEditKnowledgeArticle(a)
+                                      }
+                                    })
+                                    .catch(() => {})
+                                }
+                              }}
+                              className="mt-2 text-xs font-medium text-emerald-300 hover:text-emerald-200"
+                            >
+                              Открыть раздел и редактировать
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : knowledgeSelectedSectionId == null ? (
+                  <p className="text-sm text-emerald-100/60">Выберите раздел слева или создайте новый.</p>
+                ) : (
+                  <>
+                    <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-base font-semibold text-emerald-50">
+                        {knowledgeSections.find((s) => s.id === knowledgeSelectedSectionId)?.title ?? 'Записи'}
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={openNewKnowledgeArticle}
+                        className="rounded-full bg-emerald-400 px-4 py-1.5 text-sm font-semibold text-[#04231b] hover:bg-emerald-300"
+                      >
+                        + Запись
+                      </button>
+                    </div>
+                    {knowledgeLoadingArticles ? (
+                      <p className="text-sm text-emerald-100/60">Загрузка записей…</p>
+                    ) : knowledgeArticles.length === 0 ? (
+                      <p className="text-sm text-emerald-100/60">В разделе пока нет записей.</p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {knowledgeArticles.map((article) => (
+                          <li
+                            key={article.id}
+                            className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-3"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="font-medium text-emerald-50">{article.title}</p>
+                                <p className="mt-1 line-clamp-3 whitespace-pre-wrap text-xs text-emerald-100/70">
+                                  {article.body || '—'}
+                                </p>
+                                <p className="mt-1 text-[10px] text-emerald-100/45">
+                                  {article.updatedAt
+                                    ? new Date(article.updatedAt).toLocaleString('ru-RU')
+                                    : ''}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditKnowledgeArticle(article)}
+                                  className="rounded-lg border border-emerald-300/35 px-2 py-1 text-xs text-emerald-100 hover:bg-emerald-400/10"
+                                >
+                                  Изм.
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteKnowledgeArticle(article.id)}
+                                  className="rounded-lg border border-red-500/30 px-2 py-1 text-xs text-red-300 hover:bg-red-950/40"
+                                >
+                                  Уд.
+                                </button>
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
           </section>
         ) : (
         <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
@@ -1207,6 +1696,104 @@ function App() {
                 {isEditSubmitting ? 'Сохраняем...' : 'Сохранить изменения'}
               </button>
             </div>
+          </div>
+        </div>
+      ) : null}
+      {isKnowledgePage && isKnowledgeSectionModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-emerald-300/25 bg-[#081311] p-5 text-emerald-50 shadow-[0_0_40px_rgba(16,185,129,0.2)]">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-white">Новый раздел</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsKnowledgeSectionModalOpen(false)
+                  setNewKnowledgeSectionTitle('')
+                }}
+                className="rounded-full border border-emerald-300/35 px-3 py-1 text-xs text-emerald-100 hover:bg-emerald-400/10"
+              >
+                Закрыть
+              </button>
+            </div>
+            <label htmlFor="kb-section-title" className="mb-1 block text-sm text-emerald-100/70">
+              Название
+            </label>
+            <input
+              id="kb-section-title"
+              type="text"
+              value={newKnowledgeSectionTitle}
+              onChange={(e) => setNewKnowledgeSectionTitle(e.target.value)}
+              placeholder="Например, Риск-менеджмент"
+              className="mb-4 w-full rounded-xl border border-emerald-300/30 bg-[#040b0a] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  handleCreateKnowledgeSection()
+                }
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleCreateKnowledgeSection}
+              disabled={knowledgeSaving || !newKnowledgeSectionTitle.trim()}
+              className="w-full rounded-full bg-emerald-400 py-2.5 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {knowledgeSaving ? 'Создаём…' : 'Создать раздел'}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {isKnowledgePage && isKnowledgeArticleModalOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 py-6">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-emerald-300/25 bg-[#081311] p-5 text-emerald-50 shadow-[0_0_40px_rgba(16,185,129,0.2)]">
+            <div className="mb-4 flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-white">
+                {knowledgeEditingArticle ? 'Редактировать запись' : 'Новая запись'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsKnowledgeArticleModalOpen(false)
+                  setKnowledgeEditingArticle(null)
+                  setKnowledgeArticleForm({ title: '', body: '' })
+                }}
+                className="rounded-full border border-emerald-300/35 px-3 py-1 text-xs text-emerald-100 hover:bg-emerald-400/10"
+              >
+                Закрыть
+              </button>
+            </div>
+            <label htmlFor="kb-article-title" className="mb-1 block text-sm text-emerald-100/70">
+              Заголовок
+            </label>
+            <input
+              id="kb-article-title"
+              type="text"
+              value={knowledgeArticleForm.title}
+              onChange={(e) =>
+                setKnowledgeArticleForm((prev) => ({ ...prev, title: e.target.value }))
+              }
+              className="mb-3 w-full rounded-xl border border-emerald-300/30 bg-[#040b0a] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+            />
+            <label htmlFor="kb-article-body" className="mb-1 block text-sm text-emerald-100/70">
+              Текст
+            </label>
+            <textarea
+              id="kb-article-body"
+              value={knowledgeArticleForm.body}
+              onChange={(e) =>
+                setKnowledgeArticleForm((prev) => ({ ...prev, body: e.target.value }))
+              }
+              rows={10}
+              className="mb-4 w-full resize-y rounded-xl border border-emerald-300/30 bg-[#040b0a] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+            />
+            <button
+              type="button"
+              onClick={handleSaveKnowledgeArticle}
+              disabled={knowledgeSaving || !knowledgeArticleForm.title.trim()}
+              className="w-full rounded-full bg-emerald-400 py-2.5 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {knowledgeSaving ? 'Сохраняем…' : knowledgeEditingArticle ? 'Сохранить' : 'Добавить запись'}
+            </button>
           </div>
         </div>
       ) : null}

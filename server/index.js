@@ -289,6 +289,278 @@ ${rulesText || '(правила пока не заполнены)'}
   }
 })
 
+const createKnowledgeSectionSchema = z.object({
+  title: z.string().trim().min(1, 'Укажите название').max(200),
+})
+
+const createKnowledgeArticleSchema = z.object({
+  sectionId: z.coerce.number().int().positive(),
+  title: z.string().trim().min(1, 'Укажите заголовок').max(300),
+  body: z.string().max(100000).optional(),
+})
+
+const updateKnowledgeArticleSchema = z
+  .object({
+    title: z.string().trim().min(1).max(300).optional(),
+    body: z.string().max(100000).optional(),
+  })
+  .refine((v) => v.title !== undefined || v.body !== undefined, {
+    message: 'Передайте title и/или body',
+  })
+
+app.get('/api/knowledge/search', async (req, res) => {
+  const raw = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+  if (!raw) {
+    return res.json({ results: [] })
+  }
+
+  const words = raw.split(/\s+/).filter((w) => w.length > 0).slice(0, 24)
+  if (words.length === 0) {
+    return res.json({ results: [] })
+  }
+
+  try {
+    const conditions = []
+    const values = []
+    for (const word of words) {
+      values.push(`%${word}%`)
+      const n = values.length
+      conditions.push(`(a.title ILIKE $${n} OR a.body ILIKE $${n} OR s.title ILIKE $${n})`)
+    }
+    const whereClause = conditions.join(' AND ')
+    const query = `
+      SELECT a.id, a.section_id, a.title, a.body, a.updated_at,
+             s.title AS section_title
+      FROM knowledge_articles a
+      JOIN knowledge_sections s ON s.id = a.section_id
+      WHERE ${whereClause}
+      ORDER BY a.updated_at DESC
+      LIMIT 100
+    `
+    const result = await pool.query(query, values)
+    const results = result.rows.map((row) => ({
+      id: row.id,
+      sectionId: row.section_id,
+      sectionTitle: row.section_title,
+      title: row.title,
+      bodyPreview:
+        row.body.length > 320 ? `${row.body.slice(0, 320).trim()}…` : row.body,
+      updatedAt: row.updated_at,
+    }))
+    return res.json({ results })
+  } catch (error) {
+    console.error('GET /api/knowledge/search failed:', error)
+    return res.status(500).json({ message: 'Не удалось выполнить поиск' })
+  }
+})
+
+app.get('/api/knowledge/sections', async (_req, res) => {
+  try {
+    const result = await pool.query(`
+      SELECT s.id, s.title, s.sort_order, s.created_at,
+        (SELECT COUNT(*)::int FROM knowledge_articles a WHERE a.section_id = s.id) AS article_count
+      FROM knowledge_sections s
+      ORDER BY s.sort_order ASC, s.id ASC
+    `)
+    const sections = result.rows.map((row) => ({
+      id: row.id,
+      title: row.title,
+      sortOrder: row.sort_order,
+      createdAt: row.created_at,
+      articleCount: row.article_count,
+    }))
+    return res.json(sections)
+  } catch (error) {
+    console.error('GET /api/knowledge/sections failed:', error)
+    return res.status(500).json({ message: 'Не удалось загрузить разделы' })
+  }
+})
+
+app.post('/api/knowledge/sections', async (req, res) => {
+  const parsed = createKnowledgeSectionSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+  try {
+    const maxOrder = await pool.query(
+      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM knowledge_sections',
+    )
+    const nextOrder = maxOrder.rows[0]?.next_order ?? 0
+    const result = await pool.query(
+      'INSERT INTO knowledge_sections (title, sort_order) VALUES ($1, $2) RETURNING id, title, sort_order, created_at',
+      [parsed.data.title, nextOrder],
+    )
+    const row = result.rows[0]
+    return res.status(201).json({
+      id: row.id,
+      title: row.title,
+      sortOrder: row.sort_order,
+      createdAt: row.created_at,
+      articleCount: 0,
+    })
+  } catch (error) {
+    console.error('POST /api/knowledge/sections failed:', error)
+    return res.status(500).json({ message: 'Не удалось создать раздел' })
+  }
+})
+
+app.delete('/api/knowledge/sections/:id', async (req, res) => {
+  const sectionId = Number(req.params.id)
+  if (!Number.isInteger(sectionId) || sectionId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id раздела' })
+  }
+  try {
+    const result = await pool.query('DELETE FROM knowledge_sections WHERE id = $1 RETURNING id', [sectionId])
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Раздел не найден' })
+    }
+    return res.status(204).end()
+  } catch (error) {
+    console.error('DELETE /api/knowledge/sections/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось удалить раздел' })
+  }
+})
+
+app.get('/api/knowledge/sections/:id/articles', async (req, res) => {
+  const sectionId = Number(req.params.id)
+  if (!Number.isInteger(sectionId) || sectionId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id раздела' })
+  }
+  try {
+    const exists = await pool.query('SELECT 1 FROM knowledge_sections WHERE id = $1', [sectionId])
+    if (exists.rowCount === 0) {
+      return res.status(404).json({ message: 'Раздел не найден' })
+    }
+    const result = await pool.query(
+      `
+      SELECT id, section_id, title, body, created_at, updated_at
+      FROM knowledge_articles
+      WHERE section_id = $1
+      ORDER BY updated_at DESC, id DESC
+      `,
+      [sectionId],
+    )
+    const articles = result.rows.map((row) => ({
+      id: row.id,
+      sectionId: row.section_id,
+      title: row.title,
+      body: row.body,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    }))
+    return res.json(articles)
+  } catch (error) {
+    console.error('GET /api/knowledge/sections/:id/articles failed:', error)
+    return res.status(500).json({ message: 'Не удалось загрузить записи' })
+  }
+})
+
+app.post('/api/knowledge/articles', async (req, res) => {
+  const parsed = createKnowledgeArticleSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+  try {
+    const sectionCheck = await pool.query('SELECT 1 FROM knowledge_sections WHERE id = $1', [
+      parsed.data.sectionId,
+    ])
+    if (sectionCheck.rowCount === 0) {
+      return res.status(404).json({ message: 'Раздел не найден' })
+    }
+    const result = await pool.query(
+      `
+      INSERT INTO knowledge_articles (section_id, title, body)
+      VALUES ($1, $2, $3)
+      RETURNING id, section_id, title, body, created_at, updated_at
+      `,
+      [parsed.data.sectionId, parsed.data.title, parsed.data.body ?? ''],
+    )
+    const row = result.rows[0]
+    return res.status(201).json({
+      id: row.id,
+      sectionId: row.section_id,
+      title: row.title,
+      body: row.body,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })
+  } catch (error) {
+    console.error('POST /api/knowledge/articles failed:', error)
+    return res.status(500).json({ message: 'Не удалось создать запись' })
+  }
+})
+
+app.patch('/api/knowledge/articles/:id', async (req, res) => {
+  const articleId = Number(req.params.id)
+  if (!Number.isInteger(articleId) || articleId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id записи' })
+  }
+  const parsed = updateKnowledgeArticleSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+  const updateFields = []
+  const updateValues = []
+  if (parsed.data.title !== undefined) {
+    updateValues.push(parsed.data.title)
+    updateFields.push(`title = $${updateValues.length}`)
+  }
+  if (parsed.data.body !== undefined) {
+    updateValues.push(parsed.data.body)
+    updateFields.push(`body = $${updateValues.length}`)
+  }
+  updateFields.push('updated_at = NOW()')
+  updateValues.push(articleId)
+  try {
+    const result = await pool.query(
+      `UPDATE knowledge_articles SET ${updateFields.join(', ')} WHERE id = $${updateValues.length}
+       RETURNING id, section_id, title, body, created_at, updated_at`,
+      updateValues,
+    )
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Запись не найдена' })
+    }
+    const row = result.rows[0]
+    return res.json({
+      id: row.id,
+      sectionId: row.section_id,
+      title: row.title,
+      body: row.body,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    })
+  } catch (error) {
+    console.error('PATCH /api/knowledge/articles/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось обновить запись' })
+  }
+})
+
+app.delete('/api/knowledge/articles/:id', async (req, res) => {
+  const articleId = Number(req.params.id)
+  if (!Number.isInteger(articleId) || articleId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id записи' })
+  }
+  try {
+    const result = await pool.query('DELETE FROM knowledge_articles WHERE id = $1 RETURNING id', [articleId])
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Запись не найдена' })
+    }
+    return res.status(204).end()
+  } catch (error) {
+    console.error('DELETE /api/knowledge/articles/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось удалить запись' })
+  }
+})
+
 app.post('/api/items', async (req, res) => {
   const parsed = createItemSchema.safeParse(req.body)
 

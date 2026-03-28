@@ -30,3 +30,21 @@ CREATE TABLE IF NOT EXISTS page_contents (
 
 INSERT INTO page_contents (page_key, body) VALUES ('prompt', ''), ('strategy', '')
 ON CONFLICT (page_key) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS knowledge_sections (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  sort_order INT NOT NULL DEFAULT 0,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_articles (
+  id SERIAL PRIMARY KEY,
+  section_id INT NOT NULL REFERENCES knowledge_sections(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS knowledge_articles_section_id_idx ON knowledge_articles(section_id);
