@@ -590,85 +590,71 @@ function App() {
         ) : null}
 
         {isHomePage ? (
-          <section className="w-full rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-6 text-emerald-50 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl sm:p-8">
-            <div className="mb-8 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-300/20 bg-[#040b0a]/85 px-4 py-3">
-              <a
-                href="/"
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-emerald-300/40 text-emerald-200"
-                aria-label="Главная"
+          <section className="w-full rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 text-emerald-50 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl sm:p-8">
+            <div className="mb-8 flex flex-col items-center gap-2 text-center sm:mb-10">
+              <span
+                className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-emerald-300/40 text-lg text-emerald-200"
+                aria-hidden
               >
-                ◌
-              </a>
-              <nav className="flex flex-wrap items-center gap-2 rounded-xl border border-emerald-300/20 bg-[#081311]/85 px-2 py-1">
-                <a href="/list" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                  Trading
-                </a>
-                <a href="/analytics" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                  Platform
-                </a>
-                <a href="/rules" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                  Services
-                </a>
-                <a href="/strategy" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                  Education
-                </a>
-              </nav>
-              <div className="flex items-center gap-2">
-                <a
-                  href="/rules"
-                  className="rounded-lg border border-emerald-300/35 bg-[#081311] px-4 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
-                >
-                  Login
-                </a>
-                <a
-                  href="/list"
-                  className="rounded-lg bg-emerald-400 px-4 py-1.5 text-sm font-medium text-[#04231b] shadow-[0_10px_24px_rgba(16,185,129,0.32)] transition hover:bg-emerald-300"
-                >
-                  Sign Up
-                </a>
-              </div>
-            </div>
-
-            <div className="relative overflow-hidden rounded-[28px] border border-emerald-300/20 bg-[#040b0a]/90 px-4 py-10 sm:px-8">
-              <div className="pointer-events-none absolute inset-x-1/2 bottom-[-40px] h-40 w-[520px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle,rgba(16,185,129,0.32)_0%,rgba(16,185,129,0)_68%)]" />
-              <div className="relative mx-auto mb-5 h-56 w-full max-w-[460px]">
-                <div className="absolute left-1/2 top-1/2 h-28 w-56 -translate-x-1/2 -translate-y-1/2 rotate-[18deg] rounded-full border-[14px] border-[#0b4d3f] shadow-[inset_0_0_20px_rgba(167,243,208,0.24),0_18px_30px_rgba(16,185,129,0.24)]" />
-                <div className="absolute left-1/2 top-1/2 h-28 w-56 -translate-x-1/2 -translate-y-1/2 rotate-[-18deg] rounded-full border-[14px] border-[#0f6a56] shadow-[inset_0_0_20px_rgba(167,243,208,0.24),0_20px_35px_rgba(16,185,129,0.28)]" />
-                <div className="absolute left-[16%] top-[26%] h-5 w-5 rotate-12 rounded-md bg-gradient-to-br from-[#064e3b] to-[#34d399] shadow-[0_8px_20px_rgba(16,185,129,0.35)]" />
-                <div className="absolute right-[18%] top-[20%] h-4 w-8 -rotate-12 rounded-full bg-gradient-to-r from-[#065f46] to-[#6ee7b7]" />
-                <div className="absolute left-[12%] bottom-[24%] h-4 w-4 rotate-45 rounded-sm bg-gradient-to-br from-[#064e3b] to-[#34d399]" />
-                <div className="absolute right-[14%] bottom-[20%] h-3 w-3 rotate-45 rounded-sm bg-gradient-to-br from-[#064e3b] to-[#34d399]" />
-              </div>
-              <h2 className="text-center text-4xl font-semibold leading-[1.1] text-emerald-50 sm:text-6xl">
-                Dive Into The Trading
-                <br />
-                Landscape Today!
-              </h2>
-              <p className="mx-auto mt-4 max-w-2xl text-center text-sm text-emerald-100/70 sm:text-base">
-                Explore 300+ trading instruments across asset classes: crypto, forex, stocks, indices and more.
+                ◎
+              </span>
+              <h2 className="text-2xl font-semibold text-white sm:text-3xl">Trade Controller</h2>
+              <p className="max-w-md text-sm text-emerald-100/65">
+                Выбери раздел — откроется рабочая страница со списком, аналитикой, правилами или стратегией.
               </p>
-              <div className="mt-6 flex justify-center">
-                <a
-                  href="/list"
-                  className="rounded-xl bg-emerald-400 px-7 py-2.5 text-sm font-medium text-[#04231b] shadow-[0_12px_24px_rgba(16,185,129,0.36)] transition hover:bg-emerald-300"
-                >
-                  Sign Up
-                </a>
-              </div>
             </div>
-
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <a href="/list" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                Список
+            <div className="grid min-h-[calc(100vh-12rem)] grid-cols-1 gap-4 sm:min-h-[28rem] md:grid-cols-2 md:gap-5">
+              <a
+                href="/list"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">01</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">Список</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  Пары, биржи и ссылки — веди учёт инструментов в двух списках.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
               </a>
-              <a href="/analytics" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                Аналитика
+              <a
+                href="/analytics"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">02</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">Аналитика</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  Динамика по датам и общая картина по сохранённым позициям.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
               </a>
-              <a href="/rules" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                Правила
+              <a
+                href="/rules"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">03</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">Правила</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  Текст правил и вопросы к GPT по твоим формулировкам.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
               </a>
-              <a href="/strategy" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                Стратегия
+              <a
+                href="/strategy"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">04</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">Стратегия</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  Описание торговой стратегии в одном месте, с сохранением в базу.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
               </a>
             </div>
           </section>
