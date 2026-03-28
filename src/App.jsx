@@ -74,10 +74,10 @@ function App() {
   const isHomePage = pathname === '/' || pathname === ''
   const isListPage = pathname === '/list'
   const isAnalyticsPage = pathname === '/analytics'
-  const isPromptPage = pathname === '/prompt'
+  const isRulesPage = pathname === '/rules' || pathname === '/prompt'
   const isStrategyPage = pathname === '/strategy'
   const isInnerPage = !isHomePage
-  const textPageKey = isPromptPage ? 'prompt' : isStrategyPage ? 'strategy' : null
+  const textPageKey = isRulesPage ? 'prompt' : isStrategyPage ? 'strategy' : null
 
   const [items, setItems] = useState([])
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
@@ -104,6 +104,13 @@ function App() {
   const [textPageUpdatedAt, setTextPageUpdatedAt] = useState(null)
   const [isTextPageLoading, setIsTextPageLoading] = useState(false)
   const [isTextPageSaving, setIsTextPageSaving] = useState(false)
+  const [rulesEditMode, setRulesEditMode] = useState(false)
+  const [rulesDraft, setRulesDraft] = useState('')
+  const [saveRulesConfirmOpen, setSaveRulesConfirmOpen] = useState(false)
+  const [chatInput, setChatInput] = useState('')
+  const [chatSending, setChatSending] = useState(false)
+  const [chatLastUser, setChatLastUser] = useState('')
+  const [chatLastAssistant, setChatLastAssistant] = useState('')
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
     if (savedColor && fontColors.some((color) => color.value === savedColor)) {
@@ -260,6 +267,20 @@ function App() {
   }, [textPageKey])
 
   useEffect(() => {
+    if (isRulesPage) {
+      setRulesEditMode(false)
+      setRulesDraft('')
+      setSaveRulesConfirmOpen(false)
+      setChatInput('')
+      setChatLastUser('')
+      setChatLastAssistant('')
+    } else {
+      setSaveRulesConfirmOpen(false)
+      setRulesEditMode(false)
+    }
+  }, [isRulesPage, pathname])
+
+  useEffect(() => {
     localStorage.setItem(fontColorStorageKey, selectedColor)
   }, [selectedColor])
 
@@ -346,15 +367,42 @@ function App() {
     }
   }
 
-  const handleSaveTextPage = async () => {
-    if (!textPageKey) {
+  const performSaveRules = async () => {
+    setApiError('')
+    setIsTextPageSaving(true)
+
+    try {
+      const response = await fetch('/api/pages/prompt', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ content: rulesDraft }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось сохранить текст')
+      }
+      setTextPageContent(payload.content ?? rulesDraft)
+      setTextPageUpdatedAt(payload.updatedAt ?? null)
+      setRulesEditMode(false)
+      setSaveRulesConfirmOpen(false)
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setIsTextPageSaving(false)
+    }
+  }
+
+  const handleSaveStrategyPage = async () => {
+    if (textPageKey !== 'strategy') {
       return
     }
     setApiError('')
     setIsTextPageSaving(true)
 
     try {
-      const response = await fetch(`/api/pages/${textPageKey}`, {
+      const response = await fetch('/api/pages/strategy', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -373,19 +421,49 @@ function App() {
     }
   }
 
+  const handleRulesChatSend = async () => {
+    const trimmed = chatInput.trim()
+    if (!trimmed) {
+      return
+    }
+    setApiError('')
+    setChatSending(true)
+    setChatLastUser(trimmed)
+    setChatLastAssistant('')
+    setChatInput('')
+    try {
+      const response = await fetch('/api/chat/rules', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ message: trimmed }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось получить ответ')
+      }
+      setChatLastAssistant(payload.reply ?? '')
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setChatSending(false)
+    }
+  }
+
   const chartData = analytics.byDate
 
   const headerTitle = isAnalyticsPage
     ? 'Аналитика'
-    : isPromptPage
-      ? 'Промпт'
+    : isRulesPage
+      ? 'Правила'
       : isStrategyPage
         ? 'Стратегия торговли'
         : isListPage
           ? 'Список инструментов'
           : 'Trade Controller'
-  const pageKicker = isPromptPage
-    ? 'Trading Prompt'
+  const pageKicker = isRulesPage
+    ? 'Trading Rules'
     : isStrategyPage
       ? 'Trading Strategy'
       : isAnalyticsPage
@@ -402,7 +480,7 @@ function App() {
         <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
       <div
-        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : 'max-w-6xl'}`}
+        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage ? 'max-w-7xl' : 'max-w-6xl'}`}
         style={{ filter: `hue-rotate(${selectedThemeHue})` }}
       >
         {isInnerPage ? (
@@ -443,14 +521,14 @@ function App() {
               Аналитика
             </a>
             <a
-              href="/prompt"
+              href="/rules"
               className={`rounded-full px-3 py-2 text-sm font-medium transition ${
-                isPromptPage
+                isRulesPage
                   ? 'bg-emerald-400 text-[#04231b]'
                   : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
               }`}
             >
-              Промпт
+              Правила
             </a>
             <a
               href="/strategy"
@@ -528,7 +606,7 @@ function App() {
                 <a href="/analytics" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
                   Platform
                 </a>
-                <a href="/prompt" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
+                <a href="/rules" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
                   Services
                 </a>
                 <a href="/strategy" className="rounded-lg px-3 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10">
@@ -537,7 +615,7 @@ function App() {
               </nav>
               <div className="flex items-center gap-2">
                 <a
-                  href="/prompt"
+                  href="/rules"
                   className="rounded-lg border border-emerald-300/35 bg-[#081311] px-4 py-1.5 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
                 >
                   Login
@@ -586,8 +664,8 @@ function App() {
               <a href="/analytics" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
                 Аналитика
               </a>
-              <a href="/prompt" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
-                Промпт
+              <a href="/rules" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
+                Правила
               </a>
               <a href="/strategy" className="rounded-xl border border-emerald-300/25 bg-[#081311]/85 px-3 py-2 text-center text-sm text-emerald-100 transition hover:bg-emerald-400/10">
                 Стратегия
@@ -595,54 +673,171 @@ function App() {
             </div>
           </section>
         ) : textPageKey ? (
-          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
-            <div className="mb-6 border-b border-emerald-200/10 pb-4">
-              <p className="mb-2 inline-flex rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-emerald-200">
-                AI Trading Assistant
-              </p>
-              <h2 className="mb-2 text-3xl font-semibold leading-tight text-white">
-                {isPromptPage ? 'Управление промптом' : 'База торговой стратегии'}
-              </h2>
-              <p className="max-w-2xl text-sm text-emerald-100/70">
-                Храни основной системный текст и торговые правила в едином интерфейсе. Изменения сохраняются в
-                базе и доступны сразу после обновления страницы.
-              </p>
-            </div>
-            <h3 className="mb-2 text-base font-semibold text-emerald-50">
-              {isPromptPage ? 'Промпт' : 'Стратегия торговли'}
-            </h3>
-            <p className="mb-4 text-xs text-emerald-100/60">
-              Редактируйте текст ниже и нажмите «Сохранить». Данные хранятся в базе.
-            </p>
-            {isTextPageLoading ? (
-              <p className="text-sm text-emerald-100/60">Загрузка...</p>
-            ) : (
-              <>
-                <textarea
-                  value={textPageContent}
-                  onChange={(event) => setTextPageContent(event.target.value)}
-                  rows={16}
-                  className="w-full resize-y rounded-2xl border border-emerald-300/25 bg-[#040b0a]/90 px-4 py-3 text-sm text-emerald-50 outline-none transition focus:border-emerald-300 focus:shadow-[0_0_0_3px_rgba(52,211,153,0.2)]"
-                  placeholder={isPromptPage ? 'Введите промпт...' : 'Опишите стратегию торговли...'}
-                />
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-emerald-100/60">
-                    {textPageUpdatedAt
-                      ? `Последнее сохранение: ${new Date(textPageUpdatedAt).toLocaleString('ru-RU')}`
-                      : 'Ещё не сохранялось'}
+          isRulesPage ? (
+            <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+              <div className="mb-6 border-b border-emerald-200/10 pb-4">
+                <p className="mb-2 inline-flex rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-emerald-200">
+                  AI Trading Assistant
+                </p>
+                <h2 className="mb-2 text-3xl font-semibold leading-tight text-white">Правила торговли</h2>
+                <p className="max-w-3xl text-sm text-emerald-100/70">
+                  Слева хранятся твои правила: в обычном режиме это только текст. В режиме редактирования можно
+                  изменить текст и сохранить в базу после подтверждения. Справа — вопросы к GPT по текущим
+                  правилам (диалог на сервере не сохраняется).
+                </p>
+              </div>
+              <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+                <div className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+                  <h3 className="mb-2 text-base font-semibold text-emerald-50">Правила</h3>
+                  <p className="mb-3 text-xs text-emerald-100/60">
+                    {rulesEditMode
+                      ? 'Внесите изменения и нажмите «Сохранить» — откроется подтверждение.'
+                      : 'Просмотр текста. Нажмите «Редактировать», чтобы изменить.'}
                   </p>
+                  {isTextPageLoading ? (
+                    <p className="text-sm text-emerald-100/60">Загрузка...</p>
+                  ) : rulesEditMode ? (
+                    <textarea
+                      value={rulesDraft}
+                      onChange={(event) => setRulesDraft(event.target.value)}
+                      rows={14}
+                      className="w-full resize-y rounded-2xl border border-emerald-300/25 bg-[#020807] px-4 py-3 text-sm text-emerald-50 outline-none transition focus:border-emerald-300 focus:shadow-[0_0_0_3px_rgba(52,211,153,0.2)]"
+                      placeholder="Опишите правила..."
+                    />
+                  ) : (
+                    <div className="min-h-[220px] whitespace-pre-wrap rounded-2xl border border-emerald-300/15 bg-[#020807] px-4 py-3 text-sm text-emerald-100/90">
+                      {textPageContent.trim()
+                        ? textPageContent
+                        : 'Правила пока пусты. Нажмите «Редактировать», чтобы добавить текст.'}
+                    </div>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-emerald-100/60">
+                      {textPageUpdatedAt
+                        ? `Последнее сохранение: ${new Date(textPageUpdatedAt).toLocaleString('ru-RU')}`
+                        : 'Ещё не сохранялось'}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {rulesEditMode ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRulesDraft(textPageContent)
+                              setRulesEditMode(false)
+                            }}
+                            className="rounded-full border border-emerald-300/35 px-4 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
+                          >
+                            Отмена
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setSaveRulesConfirmOpen(true)}
+                            disabled={isTextPageSaving}
+                            className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] shadow-[0_12px_30px_rgba(16,185,129,0.3)] transition hover:bg-emerald-300 disabled:opacity-60"
+                          >
+                            Сохранить
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRulesDraft(textPageContent)
+                            setRulesEditMode(true)
+                          }}
+                          className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] shadow-[0_12px_30px_rgba(16,185,129,0.3)] transition hover:bg-emerald-300"
+                        >
+                          Редактировать
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+                  <h3 className="mb-2 text-base font-semibold text-emerald-50">Вопрос по правилам (GPT)</h3>
+                  <p className="mb-3 text-xs text-emerald-100/60">
+                    Задай вопрос — ответ строится по актуальному тексту правил из базы. История переписки нигде не
+                    хранится; на экране показывается только последний обмен.
+                  </p>
+                  {chatLastUser ? (
+                    <div className="mb-3 space-y-2 rounded-xl border border-emerald-300/15 bg-[#020807] p-3 text-sm">
+                      <p className="text-xs uppercase tracking-wide text-emerald-200/70">Вопрос</p>
+                      <p className="whitespace-pre-wrap text-emerald-50">{chatLastUser}</p>
+                      <p className="pt-2 text-xs uppercase tracking-wide text-emerald-200/70">Ответ</p>
+                      {chatSending ? (
+                        <p className="text-emerald-100/60">Думаю...</p>
+                      ) : (
+                        <p className="whitespace-pre-wrap text-emerald-100/90">
+                          {chatLastAssistant || '—'}
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
+                  <textarea
+                    value={chatInput}
+                    onChange={(event) => setChatInput(event.target.value)}
+                    rows={4}
+                    placeholder="Например: при каких условиях по правилам можно усреднять позицию?"
+                    className="mb-2 w-full resize-y rounded-2xl border border-emerald-300/25 bg-[#020807] px-4 py-3 text-sm text-emerald-50 outline-none transition focus:border-emerald-300"
+                  />
                   <button
                     type="button"
-                    onClick={handleSaveTextPage}
-                    disabled={isTextPageSaving}
-                    className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] shadow-[0_12px_30px_rgba(16,185,129,0.3)] transition hover:bg-emerald-300 disabled:opacity-60"
+                    onClick={handleRulesChatSend}
+                    disabled={chatSending || !chatInput.trim()}
+                    className="w-full rounded-full bg-emerald-400/90 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:opacity-50"
                   >
-                    {isTextPageSaving ? 'Сохранение...' : 'Сохранить'}
+                    {chatSending ? 'Отправка...' : 'Отправить'}
                   </button>
                 </div>
-              </>
-            )}
-          </section>
+              </div>
+            </section>
+          ) : (
+            <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+              <div className="mb-6 border-b border-emerald-200/10 pb-4">
+                <p className="mb-2 inline-flex rounded-full border border-emerald-300/40 bg-emerald-400/10 px-3 py-1 text-[11px] uppercase tracking-[0.16em] text-emerald-200">
+                  AI Trading Assistant
+                </p>
+                <h2 className="mb-2 text-3xl font-semibold leading-tight text-white">База торговой стратегии</h2>
+                <p className="max-w-2xl text-sm text-emerald-100/70">
+                  Храни описание стратегии в одном месте. Изменения сохраняются в базе и доступны сразу после
+                  обновления страницы.
+                </p>
+              </div>
+              <h3 className="mb-2 text-base font-semibold text-emerald-50">Стратегия торговли</h3>
+              <p className="mb-4 text-xs text-emerald-100/60">
+                Редактируйте текст ниже и нажмите «Сохранить». Данные хранятся в базе.
+              </p>
+              {isTextPageLoading ? (
+                <p className="text-sm text-emerald-100/60">Загрузка...</p>
+              ) : (
+                <>
+                  <textarea
+                    value={textPageContent}
+                    onChange={(event) => setTextPageContent(event.target.value)}
+                    rows={16}
+                    className="w-full resize-y rounded-2xl border border-emerald-300/25 bg-[#040b0a]/90 px-4 py-3 text-sm text-emerald-50 outline-none transition focus:border-emerald-300 focus:shadow-[0_0_0_3px_rgba(52,211,153,0.2)]"
+                    placeholder="Опишите стратегию торговли..."
+                  />
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-emerald-100/60">
+                      {textPageUpdatedAt
+                        ? `Последнее сохранение: ${new Date(textPageUpdatedAt).toLocaleString('ru-RU')}`
+                        : 'Ещё не сохранялось'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleSaveStrategyPage}
+                      disabled={isTextPageSaving}
+                      className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] shadow-[0_12px_30px_rgba(16,185,129,0.3)] transition hover:bg-emerald-300 disabled:opacity-60"
+                    >
+                      {isTextPageSaving ? 'Сохранение...' : 'Сохранить'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </section>
+          )
         ) : isAnalyticsPage ? (
           <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
             <div className="mb-4 flex items-center justify-between gap-3">
@@ -983,6 +1178,33 @@ function App() {
                 className="w-full rounded-md bg-[#4b5563] px-4 py-2 font-medium transition hover:bg-[#6b7280] disabled:opacity-60"
               >
                 {isEditSubmitting ? 'Сохраняем...' : 'Сохранить изменения'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+      {isRulesPage && saveRulesConfirmOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-md rounded-2xl border border-emerald-300/25 bg-[#081311] p-5 text-emerald-50 shadow-[0_0_40px_rgba(16,185,129,0.2)]">
+            <h2 className="text-lg font-semibold text-white">Сохранить правила?</h2>
+            <p className="mt-2 text-sm text-emerald-100/70">
+              Текст в базе будет заменён текущим содержимым редактора. Продолжить?
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setSaveRulesConfirmOpen(false)}
+                className="rounded-full border border-emerald-300/35 px-4 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
+              >
+                Отмена
+              </button>
+              <button
+                type="button"
+                onClick={performSaveRules}
+                disabled={isTextPageSaving}
+                className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:opacity-60"
+              >
+                {isTextPageSaving ? 'Сохранение...' : 'Подтвердить'}
               </button>
             </div>
           </div>

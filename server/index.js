@@ -218,6 +218,74 @@ app.put('/api/pages/:key', async (req, res) => {
   }
 })
 
+const chatRulesSchema = z.object({
+  message: z.string().trim().min(1, 'Введите вопрос').max(8000),
+})
+
+app.post('/api/chat/rules', async (req, res) => {
+  const parsed = chatRulesSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) {
+    return res.status(503).json({
+      message: 'Чат недоступен: задайте переменную окружения OPENAI_API_KEY на сервере.',
+    })
+  }
+
+  try {
+    const rulesResult = await pool.query('SELECT body FROM page_contents WHERE page_key = $1', ['prompt'])
+    const rulesText = rulesResult.rows[0]?.body ?? ''
+
+    const systemContent = `Ты помогаешь пользователю понять и применить его торговые правила. Ниже текст правил. Отвечай по-русски, опираясь на эти правила. Если правил недостаточно или они пустые — скажи об этом прямо и предложи, что уточнить.
+
+---
+${rulesText || '(правила пока не заполнены)'}
+---`
+
+    const model = process.env.OPENAI_MODEL || 'gpt-4o-mini'
+
+    const openAiResponse = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemContent },
+          { role: 'user', content: parsed.data.message },
+        ],
+      }),
+    })
+
+    const openAiPayload = await openAiResponse.json().catch(() => ({}))
+
+    if (!openAiResponse.ok) {
+      const errMsg =
+        openAiPayload?.error?.message ??
+        (typeof openAiPayload?.message === 'string' ? openAiPayload.message : null) ??
+        'Ошибка ответа OpenAI'
+      console.error('OpenAI chat error:', openAiResponse.status, errMsg)
+      return res.status(502).json({ message: errMsg })
+    }
+
+    const reply =
+      openAiPayload?.choices?.[0]?.message?.content?.trim() ?? 'Пустой ответ от модели.'
+
+    return res.json({ reply })
+  } catch (error) {
+    console.error('POST /api/chat/rules failed:', error)
+    return res.status(500).json({ message: 'Не удалось получить ответ чата' })
+  }
+})
+
 app.post('/api/items', async (req, res) => {
   const parsed = createItemSchema.safeParse(req.body)
 
