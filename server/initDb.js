@@ -80,6 +80,20 @@ const createKnowledgeArticlesIndexQuery = `
   CREATE INDEX IF NOT EXISTS knowledge_articles_section_id_idx ON knowledge_articles(section_id);
 `
 
+const createKnowledgeTopicsTableQuery = `
+  CREATE TABLE IF NOT EXISTS knowledge_topics (
+    id SERIAL PRIMARY KEY,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`
+
+const createKnowledgeTopicsIndexQuery = `
+  CREATE INDEX IF NOT EXISTS knowledge_topics_updated_at_idx ON knowledge_topics (updated_at DESC);
+`
+
 async function initDb() {
   try {
     await pool.query(createUsersTableQuery)
@@ -93,6 +107,8 @@ async function initDb() {
     await pool.query(createKnowledgeSectionsTableQuery)
     await pool.query(createKnowledgeArticlesTableQuery)
     await pool.query(createKnowledgeArticlesIndexQuery)
+    await pool.query(createKnowledgeTopicsTableQuery)
+    await pool.query(createKnowledgeTopicsIndexQuery)
     console.log('Database initialized: items table is ready.')
   } catch (error) {
     console.error('Failed to initialize database:', error)

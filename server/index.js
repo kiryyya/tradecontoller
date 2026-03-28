@@ -289,24 +289,29 @@ ${rulesText || '(правила пока не заполнены)'}
   }
 })
 
-const createKnowledgeSectionSchema = z.object({
-  title: z.string().trim().min(1, 'Укажите название').max(200),
+const createKnowledgeTopicSchema = z.object({
+  title: z.string().trim().min(1, 'Укажите заголовок темы').max(300),
+  description: z.string().max(100000).optional().default(''),
 })
 
-const createKnowledgeArticleSchema = z.object({
-  sectionId: z.coerce.number().int().positive(),
-  title: z.string().trim().min(1, 'Укажите заголовок').max(300),
-  body: z.string().max(100000).optional(),
-})
-
-const updateKnowledgeArticleSchema = z
+const updateKnowledgeTopicSchema = z
   .object({
     title: z.string().trim().min(1).max(300).optional(),
-    body: z.string().max(100000).optional(),
+    description: z.string().max(100000).optional(),
   })
-  .refine((v) => v.title !== undefined || v.body !== undefined, {
-    message: 'Передайте title и/или body',
+  .refine((v) => v.title !== undefined || v.description !== undefined, {
+    message: 'Передайте title и/или description',
   })
+
+function mapTopicRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
 
 app.get('/api/knowledge/search', async (req, res) => {
   const raw = typeof req.query.q === 'string' ? req.query.q.trim() : ''
@@ -325,28 +330,29 @@ app.get('/api/knowledge/search', async (req, res) => {
     for (const word of words) {
       values.push(`%${word}%`)
       const n = values.length
-      conditions.push(`(a.title ILIKE $${n} OR a.body ILIKE $${n} OR s.title ILIKE $${n})`)
+      conditions.push(`(t.title ILIKE $${n} OR t.description ILIKE $${n})`)
     }
     const whereClause = conditions.join(' AND ')
     const query = `
-      SELECT a.id, a.section_id, a.title, a.body, a.updated_at,
-             s.title AS section_title
-      FROM knowledge_articles a
-      JOIN knowledge_sections s ON s.id = a.section_id
+      SELECT t.id, t.title, t.description, t.updated_at
+      FROM knowledge_topics t
       WHERE ${whereClause}
-      ORDER BY a.updated_at DESC
+      ORDER BY t.updated_at DESC
       LIMIT 100
     `
     const result = await pool.query(query, values)
-    const results = result.rows.map((row) => ({
-      id: row.id,
-      sectionId: row.section_id,
-      sectionTitle: row.section_title,
-      title: row.title,
-      bodyPreview:
-        row.body.length > 320 ? `${row.body.slice(0, 320).trim()}…` : row.body,
-      updatedAt: row.updated_at,
-    }))
+    const results = result.rows.map((row) => {
+      const desc = row.description ?? ''
+      const descriptionPreview =
+        desc.length > 320 ? `${desc.slice(0, 320).trim()}…` : desc
+      return {
+        id: row.id,
+        title: row.title,
+        description: desc,
+        descriptionPreview,
+        updatedAt: row.updated_at,
+      }
+    })
     return res.json({ results })
   } catch (error) {
     console.error('GET /api/knowledge/search failed:', error)
@@ -354,112 +360,22 @@ app.get('/api/knowledge/search', async (req, res) => {
   }
 })
 
-app.get('/api/knowledge/sections', async (_req, res) => {
+app.get('/api/knowledge/topics', async (_req, res) => {
   try {
     const result = await pool.query(`
-      SELECT s.id, s.title, s.sort_order, s.created_at,
-        (SELECT COUNT(*)::int FROM knowledge_articles a WHERE a.section_id = s.id) AS article_count
-      FROM knowledge_sections s
-      ORDER BY s.sort_order ASC, s.id ASC
-    `)
-    const sections = result.rows.map((row) => ({
-      id: row.id,
-      title: row.title,
-      sortOrder: row.sort_order,
-      createdAt: row.created_at,
-      articleCount: row.article_count,
-    }))
-    return res.json(sections)
-  } catch (error) {
-    console.error('GET /api/knowledge/sections failed:', error)
-    return res.status(500).json({ message: 'Не удалось загрузить разделы' })
-  }
-})
-
-app.post('/api/knowledge/sections', async (req, res) => {
-  const parsed = createKnowledgeSectionSchema.safeParse(req.body)
-  if (!parsed.success) {
-    return res.status(400).json({
-      message: 'Ошибка валидации',
-      errors: parsed.error.flatten().fieldErrors,
-    })
-  }
-  try {
-    const maxOrder = await pool.query(
-      'SELECT COALESCE(MAX(sort_order), -1) + 1 AS next_order FROM knowledge_sections',
-    )
-    const nextOrder = maxOrder.rows[0]?.next_order ?? 0
-    const result = await pool.query(
-      'INSERT INTO knowledge_sections (title, sort_order) VALUES ($1, $2) RETURNING id, title, sort_order, created_at',
-      [parsed.data.title, nextOrder],
-    )
-    const row = result.rows[0]
-    return res.status(201).json({
-      id: row.id,
-      title: row.title,
-      sortOrder: row.sort_order,
-      createdAt: row.created_at,
-      articleCount: 0,
-    })
-  } catch (error) {
-    console.error('POST /api/knowledge/sections failed:', error)
-    return res.status(500).json({ message: 'Не удалось создать раздел' })
-  }
-})
-
-app.delete('/api/knowledge/sections/:id', async (req, res) => {
-  const sectionId = Number(req.params.id)
-  if (!Number.isInteger(sectionId) || sectionId <= 0) {
-    return res.status(400).json({ message: 'Некорректный id раздела' })
-  }
-  try {
-    const result = await pool.query('DELETE FROM knowledge_sections WHERE id = $1 RETURNING id', [sectionId])
-    if (result.rowCount === 0) {
-      return res.status(404).json({ message: 'Раздел не найден' })
-    }
-    return res.status(204).end()
-  } catch (error) {
-    console.error('DELETE /api/knowledge/sections/:id failed:', error)
-    return res.status(500).json({ message: 'Не удалось удалить раздел' })
-  }
-})
-
-app.get('/api/knowledge/sections/:id/articles', async (req, res) => {
-  const sectionId = Number(req.params.id)
-  if (!Number.isInteger(sectionId) || sectionId <= 0) {
-    return res.status(400).json({ message: 'Некорректный id раздела' })
-  }
-  try {
-    const exists = await pool.query('SELECT 1 FROM knowledge_sections WHERE id = $1', [sectionId])
-    if (exists.rowCount === 0) {
-      return res.status(404).json({ message: 'Раздел не найден' })
-    }
-    const result = await pool.query(
-      `
-      SELECT id, section_id, title, body, created_at, updated_at
-      FROM knowledge_articles
-      WHERE section_id = $1
+      SELECT id, title, description, created_at, updated_at
+      FROM knowledge_topics
       ORDER BY updated_at DESC, id DESC
-      `,
-      [sectionId],
-    )
-    const articles = result.rows.map((row) => ({
-      id: row.id,
-      sectionId: row.section_id,
-      title: row.title,
-      body: row.body,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    }))
-    return res.json(articles)
+    `)
+    return res.json(result.rows.map(mapTopicRow))
   } catch (error) {
-    console.error('GET /api/knowledge/sections/:id/articles failed:', error)
-    return res.status(500).json({ message: 'Не удалось загрузить записи' })
+    console.error('GET /api/knowledge/topics failed:', error)
+    return res.status(500).json({ message: 'Не удалось загрузить темы' })
   }
 })
 
-app.post('/api/knowledge/articles', async (req, res) => {
-  const parsed = createKnowledgeArticleSchema.safeParse(req.body)
+app.post('/api/knowledge/topics', async (req, res) => {
+  const parsed = createKnowledgeTopicSchema.safeParse(req.body)
   if (!parsed.success) {
     return res.status(400).json({
       message: 'Ошибка валидации',
@@ -467,41 +383,27 @@ app.post('/api/knowledge/articles', async (req, res) => {
     })
   }
   try {
-    const sectionCheck = await pool.query('SELECT 1 FROM knowledge_sections WHERE id = $1', [
-      parsed.data.sectionId,
-    ])
-    if (sectionCheck.rowCount === 0) {
-      return res.status(404).json({ message: 'Раздел не найден' })
-    }
     const result = await pool.query(
       `
-      INSERT INTO knowledge_articles (section_id, title, body)
-      VALUES ($1, $2, $3)
-      RETURNING id, section_id, title, body, created_at, updated_at
+      INSERT INTO knowledge_topics (title, description)
+      VALUES ($1, $2)
+      RETURNING id, title, description, created_at, updated_at
       `,
-      [parsed.data.sectionId, parsed.data.title, parsed.data.body ?? ''],
+      [parsed.data.title, parsed.data.description ?? ''],
     )
-    const row = result.rows[0]
-    return res.status(201).json({
-      id: row.id,
-      sectionId: row.section_id,
-      title: row.title,
-      body: row.body,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    })
+    return res.status(201).json(mapTopicRow(result.rows[0]))
   } catch (error) {
-    console.error('POST /api/knowledge/articles failed:', error)
-    return res.status(500).json({ message: 'Не удалось создать запись' })
+    console.error('POST /api/knowledge/topics failed:', error)
+    return res.status(500).json({ message: 'Не удалось создать тему' })
   }
 })
 
-app.patch('/api/knowledge/articles/:id', async (req, res) => {
-  const articleId = Number(req.params.id)
-  if (!Number.isInteger(articleId) || articleId <= 0) {
-    return res.status(400).json({ message: 'Некорректный id записи' })
+app.patch('/api/knowledge/topics/:id', async (req, res) => {
+  const topicId = Number(req.params.id)
+  if (!Number.isInteger(topicId) || topicId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id темы' })
   }
-  const parsed = updateKnowledgeArticleSchema.safeParse(req.body)
+  const parsed = updateKnowledgeTopicSchema.safeParse(req.body)
   if (!parsed.success) {
     return res.status(400).json({
       message: 'Ошибка валидации',
@@ -514,50 +416,42 @@ app.patch('/api/knowledge/articles/:id', async (req, res) => {
     updateValues.push(parsed.data.title)
     updateFields.push(`title = $${updateValues.length}`)
   }
-  if (parsed.data.body !== undefined) {
-    updateValues.push(parsed.data.body)
-    updateFields.push(`body = $${updateValues.length}`)
+  if (parsed.data.description !== undefined) {
+    updateValues.push(parsed.data.description)
+    updateFields.push(`description = $${updateValues.length}`)
   }
   updateFields.push('updated_at = NOW()')
-  updateValues.push(articleId)
+  updateValues.push(topicId)
   try {
     const result = await pool.query(
-      `UPDATE knowledge_articles SET ${updateFields.join(', ')} WHERE id = $${updateValues.length}
-       RETURNING id, section_id, title, body, created_at, updated_at`,
+      `UPDATE knowledge_topics SET ${updateFields.join(', ')} WHERE id = $${updateValues.length}
+       RETURNING id, title, description, created_at, updated_at`,
       updateValues,
     )
     if (result.rowCount === 0) {
-      return res.status(404).json({ message: 'Запись не найдена' })
+      return res.status(404).json({ message: 'Тема не найдена' })
     }
-    const row = result.rows[0]
-    return res.json({
-      id: row.id,
-      sectionId: row.section_id,
-      title: row.title,
-      body: row.body,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-    })
+    return res.json(mapTopicRow(result.rows[0]))
   } catch (error) {
-    console.error('PATCH /api/knowledge/articles/:id failed:', error)
-    return res.status(500).json({ message: 'Не удалось обновить запись' })
+    console.error('PATCH /api/knowledge/topics/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось обновить тему' })
   }
 })
 
-app.delete('/api/knowledge/articles/:id', async (req, res) => {
-  const articleId = Number(req.params.id)
-  if (!Number.isInteger(articleId) || articleId <= 0) {
-    return res.status(400).json({ message: 'Некорректный id записи' })
+app.delete('/api/knowledge/topics/:id', async (req, res) => {
+  const topicId = Number(req.params.id)
+  if (!Number.isInteger(topicId) || topicId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id темы' })
   }
   try {
-    const result = await pool.query('DELETE FROM knowledge_articles WHERE id = $1 RETURNING id', [articleId])
+    const result = await pool.query('DELETE FROM knowledge_topics WHERE id = $1 RETURNING id', [topicId])
     if (result.rowCount === 0) {
-      return res.status(404).json({ message: 'Запись не найдена' })
+      return res.status(404).json({ message: 'Тема не найдена' })
     }
     return res.status(204).end()
   } catch (error) {
-    console.error('DELETE /api/knowledge/articles/:id failed:', error)
-    return res.status(500).json({ message: 'Не удалось удалить запись' })
+    console.error('DELETE /api/knowledge/topics/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось удалить тему' })
   }
 })
 
