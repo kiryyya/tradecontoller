@@ -51,10 +51,16 @@ const seedPageContentsQuery = `
   ON CONFLICT (page_key) DO NOTHING;
 `
 
+const addIsActualColumnQuery = `
+  ALTER TABLE items
+  ADD COLUMN IF NOT EXISTS is_actual BOOLEAN NOT NULL DEFAULT FALSE;
+`
+
 async function initDb() {
   try {
     await pool.query(createUsersTableQuery)
     await pool.query(addListTypeColumnQuery)
+    await pool.query(addIsActualColumnQuery)
     await pool.query(dropLegacyUniqueIndexQuery)
     await pool.query(createItemsListUniqueIndexQuery)
     await pool.query(createListTypeCheckQuery)

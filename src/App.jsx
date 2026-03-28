@@ -90,6 +90,7 @@ function App() {
     link: '',
     exchange: '',
     createdAt: '',
+    isActual: false,
   })
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -328,6 +329,7 @@ function App() {
       link: item.link,
       exchange: item.exchange,
       createdAt: toDatetimeLocalValue(item.created_at),
+      isActual: Boolean(item.is_actual),
     })
     setIsEditModalOpen(true)
   }
@@ -349,6 +351,7 @@ function App() {
           link: editValues.link,
           exchange: editValues.exchange,
           createdAt: new Date(editValues.createdAt).toISOString(),
+          isActual: editValues.isActual,
         }),
       })
 
@@ -953,11 +956,22 @@ function App() {
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-semibold text-emerald-50">{item.pair}</p>
                         <span className="rounded-full border border-emerald-300/25 bg-emerald-400/10 px-2 py-0.5 text-xs text-emerald-100/80">
                           {item.exchange}
                         </span>
+                        {(isEditModalOpen && editingItemId === item.id
+                          ? editValues.isActual
+                          : Boolean(item.is_actual)) ? (
+                          <span
+                            className="text-base font-semibold text-emerald-400"
+                            title="Актуально"
+                            aria-label="Актуально"
+                          >
+                            ✓
+                          </span>
+                        ) : null}
                       </div>
                       <a
                         href={item.link}
@@ -1157,6 +1171,33 @@ function App() {
                   className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
                 />
               </div>
+              <div className="flex items-center justify-between gap-3 rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2">
+                <span className="text-sm text-[#9ca3af]">Актуально</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={editValues.isActual}
+                  onClick={() =>
+                    setEditValues((prev) => ({
+                      ...prev,
+                      isActual: !prev.isActual,
+                    }))
+                  }
+                  className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+                    editValues.isActual ? 'bg-emerald-500' : 'bg-[#374151]'
+                  }`}
+                >
+                  <span
+                    className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition ${
+                      editValues.isActual ? 'left-[calc(100%-1.625rem)]' : 'left-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+              <p className="text-xs text-[#6b7280]">
+                При включённом «Актуально» справа от биржи в списке отображается галочка (после сохранения
+                остаётся в базе).
+              </p>
               <button
                 type="button"
                 onClick={handleSaveEdit}

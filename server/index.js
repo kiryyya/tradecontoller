@@ -44,6 +44,7 @@ const createItemSchema = z.object({
   link: z.url('Некорректная ссылка').max(300),
   exchange: z.string().trim().min(2, 'Укажите биржу').max(80),
   listType: z.enum(allowedListTypes),
+  isActual: z.boolean().optional(),
 })
 
 const updateItemSchema = z
@@ -52,13 +53,15 @@ const updateItemSchema = z
     link: z.url('Некорректная ссылка').max(300).optional(),
     exchange: z.string().trim().min(2, 'Укажите биржу').max(80).optional(),
     createdAt: z.iso.datetime('Некорректная дата').optional(),
+    isActual: z.boolean().optional(),
   })
   .refine(
     (value) =>
       value.pair !== undefined ||
       value.link !== undefined ||
       value.exchange !== undefined ||
-      value.createdAt !== undefined,
+      value.createdAt !== undefined ||
+      value.isActual !== undefined,
     {
       message: 'Нужно передать хотя бы одно поле для обновления',
     },
@@ -92,7 +95,7 @@ app.get('/api/items', async (req, res) => {
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
   const query = `
-    SELECT id, pair, link, exchange, list_type, created_at
+    SELECT id, pair, link, exchange, list_type, is_actual, created_at
     FROM items
     ${whereClause}
     ORDER BY created_at DESC, id DESC
@@ -296,12 +299,13 @@ app.post('/api/items', async (req, res) => {
     })
   }
 
-  const { pair, link, exchange, listType } = parsed.data
+  const { pair, link, exchange, listType, isActual } = parsed.data
+  const actualFlag = isActual === true
 
   try {
     const result = await pool.query(
-      'INSERT INTO items (pair, link, exchange, list_type) VALUES ($1, $2, $3, $4) RETURNING id, pair, link, exchange, list_type, created_at',
-      [pair.toUpperCase(), link, exchange, listType],
+      'INSERT INTO items (pair, link, exchange, list_type, is_actual) VALUES ($1, $2, $3, $4, $5) RETURNING id, pair, link, exchange, list_type, is_actual, created_at',
+      [pair.toUpperCase(), link, exchange, listType, actualFlag],
     )
     return res.status(201).json(result.rows[0])
   } catch (error) {
@@ -351,11 +355,16 @@ app.patch('/api/items/:id', async (req, res) => {
     updateFields.push(`created_at = $${updateValues.length}`)
   }
 
+  if (parsed.data.isActual !== undefined) {
+    updateValues.push(parsed.data.isActual)
+    updateFields.push(`is_actual = $${updateValues.length}`)
+  }
+
   updateValues.push(itemId)
 
   try {
     const result = await pool.query(
-      `UPDATE items SET ${updateFields.join(', ')} WHERE id = $${updateValues.length} RETURNING id, pair, link, exchange, list_type, created_at`,
+      `UPDATE items SET ${updateFields.join(', ')} WHERE id = $${updateValues.length} RETURNING id, pair, link, exchange, list_type, is_actual, created_at`,
       updateValues,
     )
 

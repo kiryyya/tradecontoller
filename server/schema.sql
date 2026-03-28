@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS items (
   link TEXT NOT NULL,
   exchange TEXT NOT NULL,
   list_type TEXT NOT NULL DEFAULT 'crypto',
+  is_actual BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
