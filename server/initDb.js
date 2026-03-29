@@ -56,6 +56,11 @@ const addIsActualColumnQuery = `
   ADD COLUMN IF NOT EXISTS is_actual BOOLEAN NOT NULL DEFAULT FALSE;
 `
 
+const addItemsRefreshedAtColumnQuery = `
+  ALTER TABLE items
+  ADD COLUMN IF NOT EXISTS refreshed_at TIMESTAMPTZ NULL;
+`
+
 const createKnowledgeSectionsTableQuery = `
   CREATE TABLE IF NOT EXISTS knowledge_sections (
     id SERIAL PRIMARY KEY,
@@ -99,6 +104,7 @@ async function initDb() {
     await pool.query(createUsersTableQuery)
     await pool.query(addListTypeColumnQuery)
     await pool.query(addIsActualColumnQuery)
+    await pool.query(addItemsRefreshedAtColumnQuery)
     await pool.query(dropLegacyUniqueIndexQuery)
     await pool.query(createItemsListUniqueIndexQuery)
     await pool.query(createListTypeCheckQuery)

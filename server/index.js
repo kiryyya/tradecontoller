@@ -95,7 +95,7 @@ app.get('/api/items', async (req, res) => {
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
   const query = `
-    SELECT id, pair, link, exchange, list_type, is_actual, created_at
+    SELECT id, pair, link, exchange, list_type, is_actual, created_at, refreshed_at
     FROM items
     ${whereClause}
     ORDER BY created_at DESC, id DESC
@@ -470,7 +470,7 @@ app.post('/api/items', async (req, res) => {
 
   try {
     const result = await pool.query(
-      'INSERT INTO items (pair, link, exchange, list_type, is_actual) VALUES ($1, $2, $3, $4, $5) RETURNING id, pair, link, exchange, list_type, is_actual, created_at',
+      'INSERT INTO items (pair, link, exchange, list_type, is_actual) VALUES ($1, $2, $3, $4, $5) RETURNING id, pair, link, exchange, list_type, is_actual, created_at, refreshed_at',
       [pair.toUpperCase(), link, exchange, listType, actualFlag],
     )
     return res.status(201).json(result.rows[0])
@@ -530,7 +530,7 @@ app.patch('/api/items/:id', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `UPDATE items SET ${updateFields.join(', ')} WHERE id = $${updateValues.length} RETURNING id, pair, link, exchange, list_type, is_actual, created_at`,
+      `UPDATE items SET ${updateFields.join(', ')} WHERE id = $${updateValues.length} RETURNING id, pair, link, exchange, list_type, is_actual, created_at, refreshed_at`,
       updateValues,
     )
 
@@ -545,6 +545,31 @@ app.patch('/api/items/:id', async (req, res) => {
     }
     console.error('PATCH /api/items/:id failed:', error)
     return res.status(500).json({ message: 'Не удалось обновить элемент' })
+  }
+})
+
+app.post('/api/items/:id/actualize', async (req, res) => {
+  const itemId = Number(req.params.id)
+
+  if (!Number.isInteger(itemId) || itemId <= 0) {
+    return res.status(400).json({ message: 'Некорректный идентификатор элемента' })
+  }
+
+  try {
+    const result = await pool.query(
+      `UPDATE items SET refreshed_at = NOW() WHERE id = $1
+       RETURNING id, pair, link, exchange, list_type, is_actual, created_at, refreshed_at`,
+      [itemId],
+    )
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Элемент не найден' })
+    }
+
+    return res.json(result.rows[0])
+  } catch (error) {
+    console.error('POST /api/items/:id/actualize failed:', error)
+    return res.status(500).json({ message: 'Не удалось актуализировать элемент' })
   }
 })
 

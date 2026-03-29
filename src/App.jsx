@@ -83,6 +83,7 @@ function App() {
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isEditSubmitting, setIsEditSubmitting] = useState(false)
+  const [isActualizingItem, setIsActualizingItem] = useState(false)
   const [spinningGearId, setSpinningGearId] = useState(null)
   const [editingItemId, setEditingItemId] = useState(null)
   const [editValues, setEditValues] = useState({
@@ -91,6 +92,7 @@ function App() {
     exchange: '',
     createdAt: '',
     isActual: false,
+    refreshed_at: null,
   })
   const [isLoading, setIsLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -411,6 +413,7 @@ function App() {
       exchange: item.exchange,
       createdAt: toDatetimeLocalValue(item.created_at),
       isActual: Boolean(item.is_actual),
+      refreshed_at: item.refreshed_at ?? null,
     })
     setIsEditModalOpen(true)
   }
@@ -448,6 +451,30 @@ function App() {
       setApiError(error.message)
     } finally {
       setIsEditSubmitting(false)
+    }
+  }
+
+  const handleActualizeItem = async () => {
+    if (!editingItemId) {
+      return
+    }
+    setApiError('')
+    setIsActualizingItem(true)
+    try {
+      const response = await fetch(`/api/items/${editingItemId}/actualize`, { method: 'POST' })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось актуализировать элемент')
+      }
+      setItems((prev) => prev.map((item) => (item.id === editingItemId ? payload : item)))
+      setEditValues((prev) => ({
+        ...prev,
+        refreshed_at: payload.refreshed_at ?? null,
+      }))
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setIsActualizingItem(false)
     }
   }
 
@@ -1385,8 +1412,13 @@ function App() {
                         {item.link}
                       </a>
                       <p className="mt-1 text-xs text-emerald-100/60">
-                        {new Date(item.created_at).toLocaleString('ru-RU')}
+                        Учёт: {new Date(item.created_at).toLocaleString('ru-RU')}
                       </p>
+                      {item.refreshed_at ? (
+                        <p className="mt-0.5 text-xs text-emerald-100/50">
+                          Актуализировано: {new Date(item.refreshed_at).toLocaleString('ru-RU')}
+                        </p>
+                      ) : null}
                     </div>
                     <button
                       type="button"
@@ -1561,7 +1593,7 @@ function App() {
                 />
               </div>
               <div>
-                <label className="mb-1 block text-sm text-[#9ca3af]">Дата создания</label>
+                <label className="mb-1 block text-sm text-[#9ca3af]">Дата учёта (аналитика)</label>
                 <input
                   type="datetime-local"
                   value={editValues.createdAt}
@@ -1573,6 +1605,30 @@ function App() {
                   }
                   className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2 outline-none transition focus:border-[#6b7280]"
                 />
+                <p className="mt-1 text-xs text-[#6b7280]">
+                  Исходная дата для графиков и подсчётов по датам; при сохранении формы можно скорректировать
+                  вручную.
+                </p>
+              </div>
+              <div>
+                <button
+                  type="button"
+                  onClick={handleActualizeItem}
+                  disabled={isActualizingItem}
+                  className="w-full rounded-md border border-[#4b4f5c] bg-[#1e2027] px-4 py-2 text-sm font-medium text-[#e5e7eb] transition hover:bg-[#2a2d36] disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {isActualizingItem ? 'Актуализация…' : 'Актуализировать'}
+                </button>
+                <p className="mt-2 text-xs text-[#6b7280]">
+                  Записывает текущее время как дату обновления (для справки в списке). Дата учёта выше не
+                  меняется.
+                </p>
+                {editValues.refreshed_at ? (
+                  <p className="mt-1 text-xs text-[#9ca3af]">
+                    Сейчас в списке: актуализировано{' '}
+                    {new Date(editValues.refreshed_at).toLocaleString('ru-RU')}
+                  </p>
+                ) : null}
               </div>
               <div className="flex items-center justify-between gap-3 rounded-md border border-[#4b4f5c] bg-[#1e2027] px-3 py-2">
                 <span className="text-sm text-[#9ca3af]">Актуально</span>

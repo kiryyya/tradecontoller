@@ -8,6 +8,8 @@ CREATE TABLE IF NOT EXISTS items (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE items ADD COLUMN IF NOT EXISTS refreshed_at TIMESTAMPTZ NULL;
+
 CREATE UNIQUE INDEX IF NOT EXISTS items_list_pair_link_unique_idx
 ON items (list_type, pair, link);
 
