@@ -60,3 +60,26 @@ CREATE TABLE IF NOT EXISTS knowledge_topics (
 );
 
 CREATE INDEX IF NOT EXISTS knowledge_topics_updated_at_idx ON knowledge_topics (updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS emotion_diary_entries (
+  id SERIAL PRIMARY KEY,
+  title TEXT NOT NULL,
+  mood TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS emotion_diary_entries_updated_at_idx
+ON emotion_diary_entries (updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS emotion_ai_context (
+  id SMALLINT PRIMARY KEY CHECK (id = 1),
+  context_text TEXT NOT NULL DEFAULT '',
+  last_analysis TEXT NOT NULL DEFAULT '',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO emotion_ai_context (id, context_text, last_analysis)
+VALUES (1, '', '')
+ON CONFLICT (id) DO NOTHING;

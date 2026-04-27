@@ -16,6 +16,7 @@ const __dirname = path.dirname(__filename)
 const distPath = path.resolve(__dirname, '../dist')
 const allowedListTypes = ['crypto', 'fonda']
 const allowedAnalyticsPeriods = ['day', 'week', 'month', 'year']
+const MAX_EMOTION_CONTEXT_LENGTH = 12000
 const analyticsPeriodConfig = {
   day: {
     trunc: 'day',
@@ -225,6 +226,37 @@ const chatRulesSchema = z.object({
   message: z.string().trim().min(1, 'Введите вопрос').max(8000),
 })
 
+const createEmotionDiaryEntrySchema = z.object({
+  title: z.string().trim().min(1, 'Добавьте короткий заголовок').max(180),
+  mood: z.string().trim().max(80).optional().default(''),
+  note: z.string().max(10000).optional().default(''),
+})
+
+const updateEmotionDiaryEntrySchema = z
+  .object({
+    title: z.string().trim().min(1).max(180).optional(),
+    mood: z.string().trim().max(80).optional(),
+    note: z.string().max(10000).optional(),
+  })
+  .refine((value) => value.title !== undefined || value.mood !== undefined || value.note !== undefined, {
+    message: 'Передайте хотя бы одно поле для обновления',
+  })
+
+const emotionAnalyzeSchema = z.object({
+  userPrompt: z.string().trim().max(4000).optional().default(''),
+})
+
+function mapEmotionDiaryRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    mood: row.mood,
+    note: row.note,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  }
+}
+
 app.post('/api/chat/rules', async (req, res) => {
   const parsed = chatRulesSchema.safeParse(req.body)
   if (!parsed.success) {
@@ -286,6 +318,268 @@ ${rulesText || '(правила пока не заполнены)'}
   } catch (error) {
     console.error('POST /api/chat/rules failed:', error)
     return res.status(500).json({ message: 'Не удалось получить ответ чата' })
+  }
+})
+
+app.get('/api/emotions', async (_req, res) => {
+  try {
+    const result = await pool.query(
+      `
+      SELECT id, title, mood, note, created_at, updated_at
+      FROM emotion_diary_entries
+      ORDER BY updated_at DESC, id DESC
+      `,
+    )
+    return res.json(result.rows.map(mapEmotionDiaryRow))
+  } catch (error) {
+    console.error('GET /api/emotions failed:', error)
+    return res.status(500).json({ message: 'Не удалось загрузить записи дневника' })
+  }
+})
+
+app.post('/api/emotions', async (req, res) => {
+  const parsed = createEmotionDiaryEntrySchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  try {
+    const result = await pool.query(
+      `
+      INSERT INTO emotion_diary_entries (title, mood, note, updated_at)
+      VALUES ($1, $2, $3, NOW())
+      RETURNING id, title, mood, note, created_at, updated_at
+      `,
+      [parsed.data.title, parsed.data.mood ?? '', parsed.data.note ?? ''],
+    )
+    return res.status(201).json(mapEmotionDiaryRow(result.rows[0]))
+  } catch (error) {
+    console.error('POST /api/emotions failed:', error)
+    return res.status(500).json({ message: 'Не удалось добавить запись дневника' })
+  }
+})
+
+app.patch('/api/emotions/:id', async (req, res) => {
+  const entryId = Number(req.params.id)
+  if (!Number.isInteger(entryId) || entryId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id записи' })
+  }
+
+  const parsed = updateEmotionDiaryEntrySchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  const updateFields = []
+  const updateValues = []
+  if (parsed.data.title !== undefined) {
+    updateValues.push(parsed.data.title)
+    updateFields.push(`title = $${updateValues.length}`)
+  }
+  if (parsed.data.mood !== undefined) {
+    updateValues.push(parsed.data.mood)
+    updateFields.push(`mood = $${updateValues.length}`)
+  }
+  if (parsed.data.note !== undefined) {
+    updateValues.push(parsed.data.note)
+    updateFields.push(`note = $${updateValues.length}`)
+  }
+  updateFields.push('updated_at = NOW()')
+  updateValues.push(entryId)
+
+  try {
+    const result = await pool.query(
+      `UPDATE emotion_diary_entries
+       SET ${updateFields.join(', ')}
+       WHERE id = $${updateValues.length}
+       RETURNING id, title, mood, note, created_at, updated_at`,
+      updateValues,
+    )
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Запись не найдена' })
+    }
+    return res.json(mapEmotionDiaryRow(result.rows[0]))
+  } catch (error) {
+    console.error('PATCH /api/emotions/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось обновить запись дневника' })
+  }
+})
+
+app.delete('/api/emotions/:id', async (req, res) => {
+  const entryId = Number(req.params.id)
+  if (!Number.isInteger(entryId) || entryId <= 0) {
+    return res.status(400).json({ message: 'Некорректный id записи' })
+  }
+  try {
+    const result = await pool.query('DELETE FROM emotion_diary_entries WHERE id = $1 RETURNING id', [entryId])
+    if (result.rowCount === 0) {
+      return res.status(404).json({ message: 'Запись не найдена' })
+    }
+    return res.status(204).end()
+  } catch (error) {
+    console.error('DELETE /api/emotions/:id failed:', error)
+    return res.status(500).json({ message: 'Не удалось удалить запись дневника' })
+  }
+})
+
+app.get('/api/emotions/context', async (_req, res) => {
+  try {
+    const result = await pool.query(
+      'SELECT context_text, last_analysis, updated_at FROM emotion_ai_context WHERE id = 1',
+    )
+    const row = result.rows[0]
+    if (!row) {
+      return res.json({ contextText: '', lastAnalysis: '', updatedAt: null })
+    }
+    return res.json({
+      contextText: row.context_text ?? '',
+      lastAnalysis: row.last_analysis ?? '',
+      updatedAt: row.updated_at ?? null,
+    })
+  } catch (error) {
+    console.error('GET /api/emotions/context failed:', error)
+    return res.status(500).json({ message: 'Не удалось загрузить контекст GPT' })
+  }
+})
+
+app.delete('/api/emotions/context', async (_req, res) => {
+  try {
+    await pool.query(
+      `INSERT INTO emotion_ai_context (id, context_text, last_analysis, updated_at)
+       VALUES (1, '', '', NOW())
+       ON CONFLICT (id) DO UPDATE
+       SET context_text = '', last_analysis = '', updated_at = NOW()`,
+    )
+    return res.status(204).end()
+  } catch (error) {
+    console.error('DELETE /api/emotions/context failed:', error)
+    return res.status(500).json({ message: 'Не удалось очистить контекст GPT' })
+  }
+})
+
+app.post('/api/emotions/analyze', async (req, res) => {
+  const parsed = emotionAnalyzeSchema.safeParse(req.body)
+  if (!parsed.success) {
+    return res.status(400).json({
+      message: 'Ошибка валидации',
+      errors: parsed.error.flatten().fieldErrors,
+    })
+  }
+
+  const apiKey = process.env.OPENAI_API_KEY
+  if (!apiKey) {
+    return res.status(503).json({
+      message: 'Анализ недоступен: задайте переменную окружения OPENAI_API_KEY на сервере.',
+    })
+  }
+
+  try {
+    const entriesResult = await pool.query(
+      `
+      SELECT id, title, mood, note, created_at, updated_at
+      FROM emotion_diary_entries
+      ORDER BY created_at ASC, id ASC
+      `,
+    )
+    const entries = entriesResult.rows
+    if (entries.length === 0) {
+      return res.status(400).json({ message: 'Список пуст. Добавьте хотя бы одну запись для анализа.' })
+    }
+
+    const contextResult = await pool.query(
+      'SELECT context_text, updated_at FROM emotion_ai_context WHERE id = 1',
+    )
+    const previousContext = contextResult.rows[0]?.context_text ?? ''
+
+    const entriesText = entries
+      .map((entry, index) => {
+        const createdAtLabel = new Date(entry.created_at).toLocaleString('ru-RU')
+        return [
+          `#${index + 1}`,
+          `Время: ${createdAtLabel}`,
+          `Заголовок: ${entry.title}`,
+          `Эмоция: ${entry.mood || 'не указана'}`,
+          `Описание: ${entry.note || 'без описания'}`,
+        ].join('\n')
+      })
+      .join('\n\n')
+
+    const additionalPrompt = parsed.data.userPrompt?.trim()
+      ? `\n\nДополнительная просьба пользователя: ${parsed.data.userPrompt.trim()}`
+      : ''
+
+    const systemContent = `Ты аналитик эмоционального дневника трейдера. Отвечай по-русски и структурируй вывод:
+1) Ключевые паттерны эмоций.
+2) Триггеры и риск-ситуации.
+3) Что сделать в ближайших сделках (короткий план из 3-6 пунктов).
+4) Мягкое предупреждение о психологических ловушках.
+
+Используй только факты из записей. Не выдумывай события.`
+
+    const userContent = `Предыдущий контекст анализа:
+${previousContext || '(контекст пока пуст)'}
+
+Новые записи дневника:
+${entriesText}${additionalPrompt}`
+
+    const model = process.env.OPENAI_MODEL_EMOTIONS || process.env.OPENAI_MODEL || 'gpt-4o-mini'
+
+    const openAiResponse = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemContent },
+          { role: 'user', content: userContent },
+        ],
+      }),
+    })
+
+    const openAiPayload = await openAiResponse.json().catch(() => ({}))
+    if (!openAiResponse.ok) {
+      const errMsg =
+        openAiPayload?.error?.message ??
+        (typeof openAiPayload?.message === 'string' ? openAiPayload.message : null) ??
+        'Ошибка ответа OpenAI'
+      console.error('OpenAI emotions analyze error:', openAiResponse.status, errMsg)
+      return res.status(502).json({ message: errMsg })
+    }
+
+    const reply = openAiPayload?.choices?.[0]?.message?.content?.trim() ?? 'Пустой ответ от модели.'
+    const nowIso = new Date().toISOString()
+    const nextContextRaw = [previousContext, `[${nowIso}] ${reply}`].filter(Boolean).join('\n\n---\n\n')
+    const nextContext = nextContextRaw.slice(-MAX_EMOTION_CONTEXT_LENGTH)
+
+    const saveContextResult = await pool.query(
+      `INSERT INTO emotion_ai_context (id, context_text, last_analysis, updated_at)
+       VALUES (1, $1, $2, NOW())
+       ON CONFLICT (id) DO UPDATE
+       SET context_text = EXCLUDED.context_text,
+           last_analysis = EXCLUDED.last_analysis,
+           updated_at = NOW()
+       RETURNING updated_at`,
+      [nextContext, reply],
+    )
+
+    return res.json({
+      reply,
+      contextUpdatedAt: saveContextResult.rows[0]?.updated_at ?? null,
+      contextLength: nextContext.length,
+      analyzedCount: entries.length,
+    })
+  } catch (error) {
+    console.error('POST /api/emotions/analyze failed:', error)
+    return res.status(500).json({ message: 'Не удалось выполнить анализ дневника' })
   }
 })
 

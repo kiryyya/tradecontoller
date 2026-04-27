@@ -77,6 +77,7 @@ function App() {
   const isRulesPage = pathname === '/rules' || pathname === '/prompt'
   const isStrategyPage = pathname === '/strategy'
   const isKnowledgePage = pathname === '/knowledge'
+  const isEmotionsPage = pathname === '/emotions'
   const textPageKey = isRulesPage ? 'prompt' : isStrategyPage ? 'strategy' : null
 
   const [items, setItems] = useState([])
@@ -123,6 +124,21 @@ function App() {
   const [knowledgeTopicForm, setKnowledgeTopicForm] = useState({ title: '', description: '' })
   const [knowledgeEditingTopicId, setKnowledgeEditingTopicId] = useState(null)
   const [knowledgeSaving, setKnowledgeSaving] = useState(false)
+  const [emotionEntries, setEmotionEntries] = useState([])
+  const [emotionLoading, setEmotionLoading] = useState(false)
+  const [emotionSaving, setEmotionSaving] = useState(false)
+  const [emotionAnalyzing, setEmotionAnalyzing] = useState(false)
+  const [emotionContextResetting, setEmotionContextResetting] = useState(false)
+  const [emotionEditingId, setEmotionEditingId] = useState(null)
+  const [emotionAnalyzedCount, setEmotionAnalyzedCount] = useState(0)
+  const [emotionForm, setEmotionForm] = useState({ title: '', mood: '', note: '' })
+  const [emotionAnalysisPrompt, setEmotionAnalysisPrompt] = useState('')
+  const [emotionAnalysisResult, setEmotionAnalysisResult] = useState('')
+  const [emotionContextMeta, setEmotionContextMeta] = useState({
+    updatedAt: null,
+    contextLength: 0,
+    hasContext: false,
+  })
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
     if (savedColor && fontColors.some((color) => color.value === savedColor)) {
@@ -201,6 +217,42 @@ function App() {
     }
   }, [])
 
+  const loadEmotionEntries = useCallback(async () => {
+    setEmotionLoading(true)
+    setApiError('')
+    try {
+      const response = await fetch('/api/emotions')
+      if (!response.ok) {
+        throw new Error('Не удалось загрузить записи дневника эмоций')
+      }
+      const data = await response.json()
+      setEmotionEntries(Array.isArray(data) ? data : [])
+    } catch (error) {
+      setApiError(error.message)
+      setEmotionEntries([])
+    } finally {
+      setEmotionLoading(false)
+    }
+  }, [])
+
+  const loadEmotionContextMeta = useCallback(async () => {
+    setApiError('')
+    try {
+      const response = await fetch('/api/emotions/context')
+      if (!response.ok) {
+        throw new Error('Не удалось загрузить контекст GPT для дневника')
+      }
+      const data = await response.json()
+      setEmotionContextMeta({
+        updatedAt: data.updatedAt ?? null,
+        contextLength: (data.contextText ?? '').length,
+        hasContext: Boolean((data.contextText ?? '').trim()),
+      })
+    } catch (error) {
+      setApiError(error.message)
+    }
+  }, [])
+
   useEffect(() => {
     const timeoutId = setTimeout(() => {
       setDebouncedSearch(searchDraft)
@@ -222,6 +274,14 @@ function App() {
     }
     loadKnowledgeTopics()
   }, [isKnowledgePage, loadKnowledgeTopics])
+
+  useEffect(() => {
+    if (!isEmotionsPage) {
+      return
+    }
+    loadEmotionEntries()
+    loadEmotionContextMeta()
+  }, [isEmotionsPage, loadEmotionEntries, loadEmotionContextMeta])
 
   useEffect(() => {
     if (!isKnowledgePage) {
@@ -660,10 +720,145 @@ function App() {
     }
   }
 
+  const resetEmotionForm = () => {
+    setEmotionEditingId(null)
+    setEmotionForm({ title: '', mood: '', note: '' })
+  }
+
+  const startEditEmotionEntry = (entry) => {
+    setEmotionEditingId(entry.id)
+    setEmotionForm({
+      title: entry.title ?? '',
+      mood: entry.mood ?? '',
+      note: entry.note ?? '',
+    })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleSaveEmotionEntry = async () => {
+    const title = emotionForm.title.trim()
+    if (!title) {
+      return
+    }
+    setApiError('')
+    setEmotionSaving(true)
+    try {
+      if (emotionEditingId != null) {
+        const response = await fetch(`/api/emotions/${emotionEditingId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            mood: emotionForm.mood,
+            note: emotionForm.note,
+          }),
+        })
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'Не удалось обновить запись')
+        }
+      } else {
+        const response = await fetch('/api/emotions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            mood: emotionForm.mood,
+            note: emotionForm.note,
+          }),
+        })
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'Не удалось добавить запись')
+        }
+      }
+      resetEmotionForm()
+      await loadEmotionEntries()
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setEmotionSaving(false)
+    }
+  }
+
+  const handleDeleteEmotionEntry = async (id) => {
+    if (!window.confirm('Удалить эту запись из дневника эмоций?')) {
+      return
+    }
+    setApiError('')
+    try {
+      const response = await fetch(`/api/emotions/${id}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message ?? 'Не удалось удалить запись')
+      }
+      if (emotionEditingId === id) {
+        resetEmotionForm()
+      }
+      await loadEmotionEntries()
+    } catch (error) {
+      setApiError(error.message)
+    }
+  }
+
+  const handleAnalyzeEmotionDiary = async () => {
+    setApiError('')
+    setEmotionAnalyzing(true)
+    try {
+      const response = await fetch('/api/emotions/analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userPrompt: emotionAnalysisPrompt }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось выполнить анализ дневника')
+      }
+      setEmotionAnalysisResult(payload.reply ?? '')
+      setEmotionAnalyzedCount(payload.analyzedCount ?? 0)
+      setEmotionContextMeta((prev) => ({
+        ...prev,
+        updatedAt: payload.contextUpdatedAt ?? prev.updatedAt,
+        contextLength: payload.contextLength ?? prev.contextLength,
+        hasContext: (payload.contextLength ?? 0) > 0,
+      }))
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setEmotionAnalyzing(false)
+    }
+  }
+
+  const handleResetEmotionContext = async () => {
+    if (!window.confirm('Очистить сохранённый контекст GPT для дневника эмоций?')) {
+      return
+    }
+    setApiError('')
+    setEmotionContextResetting(true)
+    try {
+      const response = await fetch('/api/emotions/context', { method: 'DELETE' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message ?? 'Не удалось очистить контекст')
+      }
+      setEmotionContextMeta({
+        updatedAt: null,
+        contextLength: 0,
+        hasContext: false,
+      })
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setEmotionContextResetting(false)
+    }
+  }
+
   const headerTitle = isAnalyticsPage
     ? 'Аналитика'
     : isKnowledgePage
       ? 'База знаний'
+      : isEmotionsPage
+        ? 'Дневник эмоций'
       : isRulesPage
         ? 'Правила'
         : isStrategyPage
@@ -673,6 +868,8 @@ function App() {
             : 'Trade Controller'
   const pageKicker = isKnowledgePage
     ? 'Knowledge Base'
+    : isEmotionsPage
+      ? 'Emotion Journal'
     : isRulesPage
       ? 'Trading Rules'
       : isStrategyPage
@@ -691,7 +888,7 @@ function App() {
         <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
       <div
-        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage || isKnowledgePage ? 'max-w-7xl' : 'max-w-6xl'}`}
+        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage || isKnowledgePage || isEmotionsPage ? 'max-w-7xl' : 'max-w-6xl'}`}
         style={{ filter: `hue-rotate(${selectedThemeHue})` }}
       >
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-[#0a1513]/75 px-4 py-3 shadow-[0_0_40px_rgba(16,185,129,0.08)] backdrop-blur-xl [animation:headerDropIn_360ms_ease-out]">
@@ -760,6 +957,16 @@ function App() {
             >
               База знаний
             </a>
+            <a
+              href="/emotions"
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isEmotionsPage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
+              }`}
+            >
+              Дневник эмоций
+            </a>
             {isListPage ? (
             <button
               type="button"
@@ -819,7 +1026,7 @@ function App() {
               </span>
               <h2 className="text-2xl font-semibold text-white sm:text-3xl">Trade Controller</h2>
               <p className="max-w-lg text-sm text-emerald-100/65">
-                Выбери раздел — список, аналитика, правила, стратегия или база знаний с темами и общим поиском.
+                Выбери раздел — список, аналитика, правила, стратегия, база знаний или дневник эмоций с AI-разбором.
               </p>
             </div>
             <div className="grid min-h-[calc(100vh-14rem)] grid-cols-1 gap-4 sm:min-h-[26rem] md:grid-cols-2 md:gap-5 lg:grid-cols-3">
@@ -883,6 +1090,19 @@ function App() {
                 <span className="text-2xl font-semibold text-white sm:text-3xl">База знаний</span>
                 <span className="mt-2 text-sm text-emerald-100/65">
                   Темы с заголовком и описанием: форма на странице, список и поиск по всем темам.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
+              </a>
+              <a
+                href="/emotions"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8 lg:col-span-1"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">06</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">Дневник эмоций</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  CRUD-записи по состоянию в сделках и кнопка анализа через GPT по всему дневнику.
                 </span>
                 <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
                   Перейти →
@@ -1328,6 +1548,187 @@ function App() {
                           <button
                             type="button"
                             onClick={() => handleDeleteKnowledgeTopic(topic.id)}
+                            className="rounded-lg border border-red-500/30 px-2 py-1 text-xs text-red-300 hover:bg-red-950/40"
+                          >
+                            Уд.
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        ) : isEmotionsPage ? (
+          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+            <div className="mb-5 border-b border-emerald-200/10 pb-4">
+              <h2 className="text-xl font-semibold text-white">Дневник эмоций</h2>
+              <p className="mt-1 text-sm text-emerald-100/65">
+                Веди короткие записи о состоянии в сделках, редактируй/удаляй и прогоняй весь список через GPT.
+                Контекст анализа сохраняется на сервере, поэтому модель помнит предыдущие разборы.
+              </p>
+            </div>
+
+            <div className="mb-6 rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+              <h3 className="mb-3 text-sm font-semibold text-emerald-50">
+                {emotionEditingId != null ? 'Редактирование записи' : 'Новая запись'}
+              </h3>
+              <label htmlFor="emotion-title" className="mb-1 block text-xs text-emerald-100/65">
+                Заголовок
+              </label>
+              <input
+                id="emotion-title"
+                type="text"
+                value={emotionForm.title}
+                onChange={(event) => setEmotionForm((prev) => ({ ...prev, title: event.target.value }))}
+                placeholder="Например: Перед входом в сделку"
+                className="mb-3 w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              />
+              <label htmlFor="emotion-mood" className="mb-1 block text-xs text-emerald-100/65">
+                Эмоция / состояние
+              </label>
+              <input
+                id="emotion-mood"
+                type="text"
+                value={emotionForm.mood}
+                onChange={(event) => setEmotionForm((prev) => ({ ...prev, mood: event.target.value }))}
+                placeholder="Спокоен, тревога, FOMO, эйфория..."
+                className="mb-3 w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              />
+              <label htmlFor="emotion-note" className="mb-1 block text-xs text-emerald-100/65">
+                Описание
+              </label>
+              <textarea
+                id="emotion-note"
+                value={emotionForm.note}
+                onChange={(event) => setEmotionForm((prev) => ({ ...prev, note: event.target.value }))}
+                rows={5}
+                placeholder="Что произошло, почему это важно, как повлияло на решение..."
+                className="mb-3 w-full resize-y rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveEmotionEntry}
+                  disabled={emotionSaving || !emotionForm.title.trim()}
+                  className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {emotionSaving
+                    ? 'Сохранение…'
+                    : emotionEditingId != null
+                      ? 'Сохранить изменения'
+                      : 'Добавить запись'}
+                </button>
+                {emotionEditingId != null ? (
+                  <button
+                    type="button"
+                    onClick={resetEmotionForm}
+                    className="rounded-full border border-emerald-300/35 px-5 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
+                  >
+                    Отмена
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="mb-6 rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+              <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+                <h3 className="text-base font-semibold text-emerald-50">Разбор дневника через GPT</h3>
+                <span className="rounded-full border border-emerald-300/30 bg-emerald-400/10 px-3 py-1 text-[11px] text-emerald-100/80">
+                  Записей: {emotionEntries.length}
+                </span>
+              </div>
+              <p className="mb-3 text-xs text-emerald-100/60">
+                Контекст GPT:{' '}
+                {emotionContextMeta.hasContext
+                  ? `есть, объём ~${emotionContextMeta.contextLength} символов`
+                  : 'пока пустой'}
+                {emotionContextMeta.updatedAt
+                  ? `, обновлён ${new Date(emotionContextMeta.updatedAt).toLocaleString('ru-RU')}`
+                  : ''}
+                .
+              </p>
+              <textarea
+                value={emotionAnalysisPrompt}
+                onChange={(event) => setEmotionAnalysisPrompt(event.target.value)}
+                rows={3}
+                placeholder="Опционально: что подчеркнуть в анализе (например, риск-эпизоды за последнюю неделю)"
+                className="mb-3 w-full resize-y rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              />
+              <div className="mb-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleAnalyzeEmotionDiary}
+                  disabled={emotionAnalyzing || emotionEntries.length === 0}
+                  className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {emotionAnalyzing ? 'Анализируем…' : 'Анализировать весь список'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetEmotionContext}
+                  disabled={emotionContextResetting}
+                  className="rounded-full border border-emerald-300/35 px-5 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10 disabled:opacity-50"
+                >
+                  {emotionContextResetting ? 'Очищаем…' : 'Сбросить контекст GPT'}
+                </button>
+              </div>
+              {emotionAnalysisResult ? (
+                <div className="rounded-xl border border-emerald-300/15 bg-[#020807] p-3 text-sm text-emerald-100/90">
+                  <p className="mb-2 text-xs uppercase tracking-wide text-emerald-200/70">
+                    Последний разбор (записей: {emotionAnalyzedCount})
+                  </p>
+                  <p className="whitespace-pre-wrap">{emotionAnalysisResult}</p>
+                </div>
+              ) : (
+                <p className="text-sm text-emerald-100/60">
+                  Запусти анализ — здесь появится ответ GPT по всем текущим записям.
+                </p>
+              )}
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-emerald-50">Все записи</h3>
+                <span className="text-xs text-emerald-100/60">{emotionEntries.length} шт.</span>
+              </div>
+              {emotionLoading ? (
+                <p className="text-sm text-emerald-100/60">Загрузка записей…</p>
+              ) : emotionEntries.length === 0 ? (
+                <p className="text-sm text-emerald-100/60">Пока нет записей — добавь первую выше.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {emotionEntries.map((entry) => (
+                    <li
+                      key={entry.id}
+                      className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-emerald-50">{entry.title}</p>
+                          <p className="mt-1 text-xs text-emerald-100/60">
+                            Эмоция: {entry.mood?.trim() ? entry.mood : '—'}
+                          </p>
+                          <p className="mt-2 whitespace-pre-wrap text-sm text-emerald-100/75">
+                            {entry.note?.trim() ? entry.note : '—'}
+                          </p>
+                          <p className="mt-2 text-[10px] text-emerald-100/45">
+                            Обновлено:{' '}
+                            {entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('ru-RU') : '—'}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditEmotionEntry(entry)}
+                            className="rounded-lg border border-emerald-300/35 px-2 py-1 text-xs text-emerald-100 hover:bg-emerald-400/10"
+                          >
+                            Изм.
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteEmotionEntry(entry.id)}
                             className="rounded-lg border border-red-500/30 px-2 py-1 text-xs text-red-300 hover:bg-red-950/40"
                           >
                             Уд.
