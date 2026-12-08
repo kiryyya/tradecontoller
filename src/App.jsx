@@ -38,6 +38,39 @@ const themeHues = [
   { label: 'Розовый', value: '170deg' },
   { label: 'Золотой', value: '-70deg' },
 ]
+const customCardsStorageKey = 'dashboard.customCards'
+const customCardCount = 6
+const customCardFieldCount = 5
+
+function createEmptyCustomCardValues() {
+  return Object.fromEntries(
+    Array.from({ length: customCardFieldCount }, (_, index) => [`field${index + 1}`, '']),
+  )
+}
+
+function loadCustomCards() {
+  let storedCards = []
+  try {
+    const parsedCards = JSON.parse(localStorage.getItem(customCardsStorageKey) ?? '[]')
+    storedCards = Array.isArray(parsedCards) ? parsedCards : []
+  } catch {
+    storedCards = []
+  }
+
+  return Array.from({ length: customCardCount }, (_, index) => {
+    const storedValues = storedCards[index]
+    if (!storedValues || typeof storedValues !== 'object') {
+      return null
+    }
+
+    return Object.fromEntries(
+      Array.from({ length: customCardFieldCount }, (_, fieldIndex) => {
+        const fieldKey = `field${fieldIndex + 1}`
+        return [fieldKey, typeof storedValues[fieldKey] === 'string' ? storedValues[fieldKey] : '']
+      }),
+    )
+  })
+}
 
 const itemSchema = z.object({
   pair: z
@@ -78,9 +111,16 @@ function App() {
   const isStrategyPage = pathname === '/strategy'
   const isKnowledgePage = pathname === '/knowledge'
   const isEmotionsPage = pathname === '/emotions'
+  const goalDetailsMatch = pathname.match(/^\/goals\/(\d+)$/)
+  const goalDetailsId = goalDetailsMatch ? Number(goalDetailsMatch[1]) : null
+  const isGoalDetailsPage = goalDetailsId != null
+  const isGoalsPage = pathname === '/goals'
   const textPageKey = isRulesPage ? 'prompt' : isStrategyPage ? 'strategy' : null
 
   const [items, setItems] = useState([])
+  const [customCards, setCustomCards] = useState(loadCustomCards)
+  const [editingCustomCardId, setEditingCustomCardId] = useState(null)
+  const [customCardDraft, setCustomCardDraft] = useState(createEmptyCustomCardValues)
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false)
   const [isEditModalOpen, setIsEditModalOpen] = useState(false)
   const [isEditSubmitting, setIsEditSubmitting] = useState(false)
@@ -139,6 +179,21 @@ function App() {
     contextLength: 0,
     hasContext: false,
   })
+  const [financialGoals, setFinancialGoals] = useState([])
+  const [financialGoalsLoading, setFinancialGoalsLoading] = useState(false)
+  const [financialGoalsSaving, setFinancialGoalsSaving] = useState(false)
+  const [financialGoalEditingId, setFinancialGoalEditingId] = useState(null)
+  const [financialGoalForm, setFinancialGoalForm] = useState({
+    title: '',
+    targetAmount: '',
+    currentAmount: '',
+    note: '',
+  })
+  const [goalDetails, setGoalDetails] = useState(null)
+  const [goalDetailsLoading, setGoalDetailsLoading] = useState(false)
+  const [goalDetailsSaving, setGoalDetailsSaving] = useState(false)
+  const [goalAdjusting, setGoalAdjusting] = useState(false)
+  const [goalAdjustInput, setGoalAdjustInput] = useState('')
   const [selectedColor, setSelectedColor] = useState(() => {
     const savedColor = localStorage.getItem(fontColorStorageKey)
     if (savedColor && fontColors.some((color) => color.value === savedColor)) {
@@ -153,6 +208,14 @@ function App() {
     }
     return themeHues[0].value
   })
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(customCardsStorageKey, JSON.stringify(customCards))
+    } catch {
+      setApiError('Не удалось сохранить пользовательские карточки в этом браузере.')
+    }
+  }, [customCards])
 
   const defaultValues = useMemo(
     () => ({
@@ -253,6 +316,46 @@ function App() {
     }
   }, [])
 
+  const loadFinancialGoals = useCallback(async () => {
+    setFinancialGoalsLoading(true)
+    setApiError('')
+    try {
+      const response = await fetch('/api/goals')
+      if (!response.ok) {
+        throw new Error('Не удалось загрузить финансовые цели')
+      }
+      const data = await response.json()
+      setFinancialGoals(Array.isArray(data) ? data : [])
+    } catch (error) {
+      setApiError(error.message)
+      setFinancialGoals([])
+    } finally {
+      setFinancialGoalsLoading(false)
+    }
+  }, [])
+
+  const loadGoalDetails = useCallback(async (goalId) => {
+    if (!goalId) {
+      setGoalDetails(null)
+      return
+    }
+    setGoalDetailsLoading(true)
+    setApiError('')
+    try {
+      const response = await fetch(`/api/goals/${goalId}`)
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось загрузить детали цели')
+      }
+      setGoalDetails(payload)
+    } catch (error) {
+      setApiError(error.message)
+      setGoalDetails(null)
+    } finally {
+      setGoalDetailsLoading(false)
+    }
+  }, [])
+
   useEffect(() => {
     const timeoutId = setTimeout(() => {
       setDebouncedSearch(searchDraft)
@@ -282,6 +385,20 @@ function App() {
     loadEmotionEntries()
     loadEmotionContextMeta()
   }, [isEmotionsPage, loadEmotionEntries, loadEmotionContextMeta])
+
+  useEffect(() => {
+    if (!isGoalsPage) {
+      return
+    }
+    loadFinancialGoals()
+  }, [isGoalsPage, loadFinancialGoals])
+
+  useEffect(() => {
+    if (!isGoalDetailsPage || !goalDetailsId) {
+      return
+    }
+    loadGoalDetails(goalDetailsId)
+  }, [isGoalDetailsPage, goalDetailsId, loadGoalDetails])
 
   useEffect(() => {
     if (!isKnowledgePage) {
@@ -853,12 +970,219 @@ function App() {
     }
   }
 
+  const formatMoney = (value) => {
+    const numericValue = Number(value ?? 0)
+    if (!Number.isFinite(numericValue)) {
+      return '0'
+    }
+    return new Intl.NumberFormat('ru-RU', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    }).format(numericValue)
+  }
+
+  const resetFinancialGoalForm = () => {
+    setFinancialGoalEditingId(null)
+    setFinancialGoalForm({
+      title: '',
+      targetAmount: '',
+      currentAmount: '',
+      note: '',
+    })
+  }
+
+  const startEditFinancialGoal = (goal) => {
+    setFinancialGoalEditingId(goal.id)
+    setFinancialGoalForm({
+      title: goal.title ?? '',
+      targetAmount: String(goal.targetAmount ?? ''),
+      currentAmount: String(goal.currentAmount ?? ''),
+      note: goal.note ?? '',
+    })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const handleSaveFinancialGoal = async () => {
+    const title = financialGoalForm.title.trim()
+    const targetAmount = Number(financialGoalForm.targetAmount)
+    const currentAmount = Number(financialGoalForm.currentAmount || 0)
+
+    if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0) {
+      setApiError('Заполните название и корректную целевую сумму больше 0.')
+      return
+    }
+    if (!Number.isFinite(currentAmount) || currentAmount < 0) {
+      setApiError('Текущая сумма должна быть числом не меньше 0.')
+      return
+    }
+
+    setApiError('')
+    setFinancialGoalsSaving(true)
+    try {
+      if (financialGoalEditingId != null) {
+        const response = await fetch(`/api/goals/${financialGoalEditingId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            targetAmount,
+            currentAmount,
+            note: financialGoalForm.note,
+          }),
+        })
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'Не удалось обновить цель')
+        }
+      } else {
+        const response = await fetch('/api/goals', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title,
+            targetAmount,
+            currentAmount,
+            note: financialGoalForm.note,
+          }),
+        })
+        const payload = await response.json()
+        if (!response.ok) {
+          throw new Error(payload.message ?? 'Не удалось создать цель')
+        }
+      }
+      resetFinancialGoalForm()
+      await loadFinancialGoals()
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setFinancialGoalsSaving(false)
+    }
+  }
+
+  const handleDeleteFinancialGoal = async (goalId) => {
+    if (!window.confirm('Удалить финансовую цель?')) {
+      return
+    }
+    setApiError('')
+    try {
+      const response = await fetch(`/api/goals/${goalId}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message ?? 'Не удалось удалить цель')
+      }
+      if (financialGoalEditingId === goalId) {
+        resetFinancialGoalForm()
+      }
+      await loadFinancialGoals()
+    } catch (error) {
+      setApiError(error.message)
+    }
+  }
+
+  const handleSaveGoalDetails = async () => {
+    if (!goalDetails) {
+      return
+    }
+    const title = goalDetails.title?.trim()
+    const targetAmount = Number(goalDetails.targetAmount)
+    const currentAmount = Number(goalDetails.currentAmount)
+
+    if (!title || !Number.isFinite(targetAmount) || targetAmount <= 0) {
+      setApiError('Проверьте название и целевую сумму: цель должна быть больше 0.')
+      return
+    }
+    if (!Number.isFinite(currentAmount) || currentAmount < 0) {
+      setApiError('Текущая сумма должна быть числом не меньше 0.')
+      return
+    }
+
+    setGoalDetailsSaving(true)
+    setApiError('')
+    try {
+      const response = await fetch(`/api/goals/${goalDetails.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          targetAmount,
+          currentAmount,
+          note: goalDetails.note ?? '',
+        }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось сохранить цель')
+      }
+      setGoalDetails(payload)
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setGoalDetailsSaving(false)
+    }
+  }
+
+  const handleAdjustGoalAmount = async (sign) => {
+    if (!goalDetails) {
+      return
+    }
+    const amount = Number(goalAdjustInput)
+    if (!Number.isFinite(amount) || amount <= 0) {
+      setApiError('Введите сумму изменения больше 0.')
+      return
+    }
+    const delta = sign === 'minus' ? -amount : amount
+
+    setGoalAdjusting(true)
+    setApiError('')
+    try {
+      const response = await fetch(`/api/goals/${goalDetails.id}/adjust`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ delta }),
+      })
+      const payload = await response.json()
+      if (!response.ok) {
+        throw new Error(payload.message ?? 'Не удалось изменить сумму')
+      }
+      setGoalDetails(payload)
+      setGoalAdjustInput('')
+    } catch (error) {
+      setApiError(error.message)
+    } finally {
+      setGoalAdjusting(false)
+    }
+  }
+
+  const handleDeleteGoalDetails = async () => {
+    if (!goalDetails) {
+      return
+    }
+    if (!window.confirm('Удалить цель и вернуться к списку?')) {
+      return
+    }
+    setApiError('')
+    try {
+      const response = await fetch(`/api/goals/${goalDetails.id}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}))
+        throw new Error(payload.message ?? 'Не удалось удалить цель')
+      }
+      window.location.href = '/goals'
+    } catch (error) {
+      setApiError(error.message)
+    }
+  }
+
   const headerTitle = isAnalyticsPage
     ? 'Аналитика'
     : isKnowledgePage
       ? 'База знаний'
       : isEmotionsPage
         ? 'Дневник эмоций'
+      : isGoalDetailsPage
+        ? 'Цель: детали'
+      : isGoalsPage
+        ? 'Финансовые цели'
       : isRulesPage
         ? 'Правила'
         : isStrategyPage
@@ -870,6 +1194,8 @@ function App() {
     ? 'Knowledge Base'
     : isEmotionsPage
       ? 'Emotion Journal'
+    : isGoalDetailsPage || isGoalsPage
+      ? 'Financial Goals'
     : isRulesPage
       ? 'Trading Rules'
       : isStrategyPage
@@ -888,7 +1214,7 @@ function App() {
         <div className="absolute bottom-[-120px] right-[-80px] h-[360px] w-[360px] rounded-full bg-teal-500/10 blur-[120px]" />
       </div>
       <div
-        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage || isKnowledgePage || isEmotionsPage ? 'max-w-7xl' : 'max-w-6xl'}`}
+        className={`relative mx-auto w-full ${isHomePage ? 'max-w-[1400px]' : isRulesPage || isKnowledgePage || isEmotionsPage || isGoalsPage || isGoalDetailsPage ? 'max-w-7xl' : 'max-w-6xl'}`}
         style={{ filter: `hue-rotate(${selectedThemeHue})` }}
       >
         <header className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/25 bg-[#0a1513]/75 px-4 py-3 shadow-[0_0_40px_rgba(16,185,129,0.08)] backdrop-blur-xl [animation:headerDropIn_360ms_ease-out]">
@@ -967,6 +1293,16 @@ function App() {
             >
               Дневник эмоций
             </a>
+            <a
+              href="/goals"
+              className={`rounded-full px-3 py-2 text-sm font-medium transition ${
+                isGoalsPage || isGoalDetailsPage
+                  ? 'bg-emerald-400 text-[#04231b]'
+                  : 'border border-emerald-300/30 bg-white/0 text-emerald-100 hover:bg-emerald-400/10'
+              }`}
+            >
+              Фин. цели
+            </a>
             {isListPage ? (
             <button
               type="button"
@@ -1016,6 +1352,7 @@ function App() {
         </header>
 
         {isHomePage ? (
+          <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(390px,1fr)] xl:items-start">
           <section className="w-full rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 text-emerald-50 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl sm:p-8">
             <div className="mb-8 flex flex-col items-center gap-2 text-center sm:mb-10">
               <span
@@ -1026,10 +1363,10 @@ function App() {
               </span>
               <h2 className="text-2xl font-semibold text-white sm:text-3xl">Trade Controller</h2>
               <p className="max-w-lg text-sm text-emerald-100/65">
-                Выбери раздел — список, аналитика, правила, стратегия, база знаний или дневник эмоций с AI-разбором.
+                Выбери раздел — список, аналитика, правила, стратегия, база знаний, дневник эмоций или финансовые цели.
               </p>
             </div>
-            <div className="grid min-h-[calc(100vh-14rem)] grid-cols-1 gap-4 sm:min-h-[26rem] md:grid-cols-2 md:gap-5 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
               <a
                 href="/list"
                 className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8"
@@ -1108,8 +1445,177 @@ function App() {
                   Перейти →
                 </span>
               </a>
+              <a
+                href="/goals"
+                className="group flex min-h-[11rem] flex-col justify-end rounded-3xl border border-emerald-300/25 bg-[#040b0a]/90 p-6 shadow-[0_0_0_1px_rgba(16,185,129,0.08)] transition hover:-translate-y-0.5 hover:border-emerald-300/45 hover:shadow-[0_20px_50px_rgba(16,185,129,0.18)] md:min-h-[14rem] md:p-8 lg:col-span-1"
+              >
+                <span className="mb-2 text-xs uppercase tracking-[0.2em] text-emerald-200/70">07</span>
+                <span className="text-2xl font-semibold text-white sm:text-3xl">Финансовые цели</span>
+                <span className="mt-2 text-sm text-emerald-100/65">
+                  Цели в виде прогресс-баров и отдельная страница деталей с добавлением/убавлением суммы.
+                </span>
+                <span className="mt-4 inline-flex text-sm font-medium text-emerald-300 group-hover:text-emerald-200">
+                  Перейти →
+                </span>
+              </a>
             </div>
           </section>
+
+          <section className="w-full rounded-3xl border border-cyan-300/20 bg-[#081311]/80 p-5 text-emerald-50 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl sm:p-6">
+            <div className="mb-5 flex items-start justify-between gap-3 border-b border-emerald-200/10 pb-4">
+              <div>
+                <p className="mb-1 text-xs uppercase tracking-[0.2em] text-cyan-200/70">Личная область</p>
+                <h2 className="text-xl font-semibold text-white">Мои карточки</h2>
+                <p className="mt-1 text-xs text-emerald-100/60">6 карточек, в каждой — 5 полей</p>
+              </div>
+              <span className="rounded-full border border-cyan-300/30 px-3 py-1 text-xs text-cyan-100/75">06</span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              {customCards.map((card, cardIndex) => {
+                const cardId = cardIndex + 1
+                const isEditing = editingCustomCardId === cardId
+
+                return (
+                  <article
+                    key={cardId}
+                    className="min-w-0 rounded-2xl border border-cyan-300/20 bg-[#040b0a]/90 p-3 shadow-[0_0_0_1px_rgba(34,211,238,0.04)]"
+                  >
+                    <div className="mb-3 flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold text-white">Карточка {String(cardId).padStart(2, '0')}</h3>
+                      {card ? <span className="text-[10px] uppercase tracking-wider text-emerald-200/60">Сохранена</span> : null}
+                    </div>
+
+                    {isEditing ? (
+                      <form
+                        className="space-y-2"
+                        onSubmit={(event) => {
+                          event.preventDefault()
+                          setCustomCards((previousCards) =>
+                            previousCards.map((previousCard, index) =>
+                              index === cardIndex ? { ...customCardDraft } : previousCard,
+                            ),
+                          )
+                          setEditingCustomCardId(null)
+                        }}
+                      >
+                        {Array.from({ length: customCardFieldCount }, (_, fieldIndex) => {
+                          const fieldKey = `field${fieldIndex + 1}`
+                          const fieldId = `custom-card-${cardId}-${fieldKey}`
+                          return (
+                            <div key={fieldKey}>
+                              <label htmlFor={fieldId} className="mb-1 block text-[11px] text-emerald-100/65">
+                                Поле {fieldIndex + 1}
+                              </label>
+                              <input
+                                id={fieldId}
+                                type="text"
+                                value={customCardDraft[fieldKey]}
+                                onChange={(event) =>
+                                  setCustomCardDraft((draft) => ({ ...draft, [fieldKey]: event.target.value }))
+                                }
+                                placeholder={`Заполните поле ${fieldIndex + 1}`}
+                                className="w-full rounded-lg border border-emerald-300/20 bg-[#081311] px-2.5 py-2 text-xs text-emerald-50 outline-none transition placeholder:text-emerald-100/30 focus:border-cyan-300/60"
+                              />
+                            </div>
+                          )
+                        })}
+                        <div className="flex flex-wrap gap-2 pt-1">
+                          <button
+                            type="submit"
+                            className="rounded-full bg-cyan-300 px-3 py-1.5 text-xs font-semibold text-[#04231b] transition hover:bg-cyan-200"
+                          >
+                            Сохранить
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCustomCardId(null)}
+                            className="rounded-full border border-emerald-300/25 px-3 py-1.5 text-xs text-emerald-100 transition hover:bg-emerald-400/10"
+                          >
+                            Отмена
+                          </button>
+                          {card ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setCustomCards((previousCards) =>
+                                  previousCards.map((previousCard, index) =>
+                                    index === cardIndex ? null : previousCard,
+                                  ),
+                                )
+                                setEditingCustomCardId(null)
+                              }}
+                              className="rounded-full border border-red-400/25 px-3 py-1.5 text-xs text-red-200 transition hover:bg-red-950/40"
+                            >
+                              Удалить
+                            </button>
+                          ) : null}
+                        </div>
+                      </form>
+                    ) : card ? (
+                      <>
+                        <dl className="space-y-2">
+                          {Array.from({ length: customCardFieldCount }, (_, fieldIndex) => {
+                            const fieldKey = `field${fieldIndex + 1}`
+                            return (
+                              <div key={fieldKey} className="min-w-0">
+                                <dt className="text-[10px] uppercase tracking-wide text-emerald-100/45">
+                                  Поле {fieldIndex + 1}
+                                </dt>
+                                <dd className="break-words text-xs text-emerald-50">
+                                  {card[fieldKey] || <span className="text-emerald-100/35">—</span>}
+                                </dd>
+                              </div>
+                            )
+                          })}
+                        </dl>
+                        <div className="mt-3 flex gap-2 border-t border-emerald-200/10 pt-3">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomCardDraft({ ...card })
+                              setEditingCustomCardId(cardId)
+                            }}
+                            className="rounded-full border border-cyan-300/30 px-3 py-1.5 text-xs text-cyan-100 transition hover:bg-cyan-300/10"
+                          >
+                            Изменить
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCustomCards((previousCards) =>
+                                previousCards.map((previousCard, index) =>
+                                  index === cardIndex ? null : previousCard,
+                                ),
+                              )
+                            }
+                            className="rounded-full border border-red-400/25 px-3 py-1.5 text-xs text-red-200 transition hover:bg-red-950/40"
+                          >
+                            Удалить
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex min-h-24 flex-col items-start justify-between gap-3">
+                        <p className="text-xs text-emerald-100/50">Пока пусто. Добавь свои данные в 5 полей.</p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCustomCardDraft(createEmptyCustomCardValues())
+                            setEditingCustomCardId(cardId)
+                          }}
+                          className="rounded-full border border-cyan-300/30 px-3 py-1.5 text-xs text-cyan-100 transition hover:bg-cyan-300/10"
+                        >
+                          Заполнить карточку
+                        </button>
+                      </div>
+                    )}
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+          </div>
         ) : textPageKey ? (
           isRulesPage ? (
             <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
@@ -1740,6 +2246,314 @@ function App() {
                 </ul>
               )}
             </div>
+          </section>
+        ) : isGoalsPage ? (
+          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+            <div className="mb-5 border-b border-emerald-200/10 pb-4">
+              <h2 className="text-xl font-semibold text-white">Финансовые цели</h2>
+              <p className="mt-1 text-sm text-emerald-100/65">
+                Добавляй цели, отслеживай прогресс и переходи в детали цели для точной корректировки текущей суммы.
+              </p>
+            </div>
+            <div className="mb-6 rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+              <h3 className="mb-3 text-sm font-semibold text-emerald-50">
+                {financialGoalEditingId != null ? 'Редактирование цели' : 'Новая цель'}
+              </h3>
+              <label htmlFor="goal-title" className="mb-1 block text-xs text-emerald-100/65">
+                Название цели
+              </label>
+              <input
+                id="goal-title"
+                type="text"
+                value={financialGoalForm.title}
+                onChange={(event) =>
+                  setFinancialGoalForm((prev) => ({ ...prev, title: event.target.value }))
+                }
+                placeholder="Например: Подушка безопасности"
+                className="mb-3 w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              />
+              <div className="mb-3 grid gap-3 md:grid-cols-2">
+                <div>
+                  <label htmlFor="goal-target" className="mb-1 block text-xs text-emerald-100/65">
+                    Целевая сумма
+                  </label>
+                  <input
+                    id="goal-target"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={financialGoalForm.targetAmount}
+                    onChange={(event) =>
+                      setFinancialGoalForm((prev) => ({ ...prev, targetAmount: event.target.value }))
+                    }
+                    placeholder="100000"
+                    className="w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="goal-current" className="mb-1 block text-xs text-emerald-100/65">
+                    Текущая сумма
+                  </label>
+                  <input
+                    id="goal-current"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={financialGoalForm.currentAmount}
+                    onChange={(event) =>
+                      setFinancialGoalForm((prev) => ({ ...prev, currentAmount: event.target.value }))
+                    }
+                    placeholder="25000"
+                    className="w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                  />
+                </div>
+              </div>
+              <label htmlFor="goal-note" className="mb-1 block text-xs text-emerald-100/65">
+                Комментарий
+              </label>
+              <textarea
+                id="goal-note"
+                rows={4}
+                value={financialGoalForm.note}
+                onChange={(event) => setFinancialGoalForm((prev) => ({ ...prev, note: event.target.value }))}
+                placeholder="Для чего цель и какие условия..."
+                className="mb-3 w-full resize-y rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+              />
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleSaveFinancialGoal}
+                  disabled={financialGoalsSaving || !financialGoalForm.title.trim()}
+                  className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {financialGoalsSaving
+                    ? 'Сохранение…'
+                    : financialGoalEditingId != null
+                      ? 'Сохранить изменения'
+                      : 'Добавить цель'}
+                </button>
+                {financialGoalEditingId != null ? (
+                  <button
+                    type="button"
+                    onClick={resetFinancialGoalForm}
+                    className="rounded-full border border-emerald-300/35 px-5 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
+                  >
+                    Отмена
+                  </button>
+                ) : null}
+              </div>
+            </div>
+
+            <div>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h3 className="text-base font-semibold text-emerald-50">Все цели</h3>
+                <span className="text-xs text-emerald-100/60">{financialGoals.length} шт.</span>
+              </div>
+              {financialGoalsLoading ? (
+                <p className="text-sm text-emerald-100/60">Загрузка целей…</p>
+              ) : financialGoals.length === 0 ? (
+                <p className="text-sm text-emerald-100/60">Пока нет целей — добавь первую выше.</p>
+              ) : (
+                <ul className="space-y-3">
+                  {financialGoals.map((goal) => (
+                    <li
+                      key={goal.id}
+                      className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4"
+                    >
+                      <div className="mb-3 flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="font-medium text-emerald-50">{goal.title}</p>
+                          <p className="mt-1 text-xs text-emerald-100/60">
+                            {formatMoney(goal.currentAmount)} / {formatMoney(goal.targetAmount)}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditFinancialGoal(goal)}
+                            className="rounded-lg border border-emerald-300/35 px-2 py-1 text-xs text-emerald-100 hover:bg-emerald-400/10"
+                          >
+                            Изм.
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteFinancialGoal(goal.id)}
+                            className="rounded-lg border border-red-500/30 px-2 py-1 text-xs text-red-300 hover:bg-red-950/40"
+                          >
+                            Уд.
+                          </button>
+                        </div>
+                      </div>
+                      <a
+                        href={`/goals/${goal.id}`}
+                        className="block rounded-xl border border-emerald-300/20 bg-[#081311] p-3 transition hover:border-emerald-300/45"
+                      >
+                        <div className="mb-2 flex items-center justify-between text-xs text-emerald-100/70">
+                          <span>Прогресс</span>
+                          <span>{Math.round(goal.progressPercent ?? 0)}%</span>
+                        </div>
+                        <div className="h-3 w-full overflow-hidden rounded-full bg-emerald-950/70">
+                          <div
+                            className="h-full rounded-full bg-emerald-400 transition-all"
+                            style={{ width: `${Math.max(0, Math.min(100, goal.progressPercent ?? 0))}%` }}
+                          />
+                        </div>
+                        <p className="mt-2 text-xs text-emerald-300/80">Открыть детали цели →</p>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        ) : isGoalDetailsPage ? (
+          <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">
+            <div className="mb-5 flex items-center justify-between gap-2 border-b border-emerald-200/10 pb-4">
+              <div>
+                <h2 className="text-xl font-semibold text-white">Детали финансовой цели</h2>
+                <p className="mt-1 text-sm text-emerald-100/65">
+                  Редактируй параметры цели и увеличивай/уменьшай текущую сумму.
+                </p>
+              </div>
+              <a
+                href="/goals"
+                className="rounded-full border border-emerald-300/35 px-4 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10"
+              >
+                К списку целей
+              </a>
+            </div>
+            {goalDetailsLoading ? (
+              <p className="text-sm text-emerald-100/60">Загрузка цели…</p>
+            ) : !goalDetails ? (
+              <p className="text-sm text-emerald-100/60">
+                Цель не найдена или недоступна. Вернись к общему списку.
+              </p>
+            ) : (
+              <div className="space-y-5">
+                <div className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+                  <h3 className="mb-3 text-sm font-semibold text-emerald-50">Основные данные</h3>
+                  <label className="mb-1 block text-xs text-emerald-100/65">Название</label>
+                  <input
+                    type="text"
+                    value={goalDetails.title ?? ''}
+                    onChange={(event) =>
+                      setGoalDetails((prev) => (prev ? { ...prev, title: event.target.value } : prev))
+                    }
+                    className="mb-3 w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                  />
+                  <div className="mb-3 grid gap-3 md:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs text-emerald-100/65">Целевая сумма</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={goalDetails.targetAmount ?? 0}
+                        onChange={(event) =>
+                          setGoalDetails((prev) =>
+                            prev ? { ...prev, targetAmount: Number(event.target.value) } : prev,
+                          )
+                        }
+                        className="w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs text-emerald-100/65">Текущая сумма</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={goalDetails.currentAmount ?? 0}
+                        onChange={(event) =>
+                          setGoalDetails((prev) =>
+                            prev ? { ...prev, currentAmount: Number(event.target.value) } : prev,
+                          )
+                        }
+                        className="w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                      />
+                    </div>
+                  </div>
+                  <label className="mb-1 block text-xs text-emerald-100/65">Комментарий</label>
+                  <textarea
+                    rows={4}
+                    value={goalDetails.note ?? ''}
+                    onChange={(event) =>
+                      setGoalDetails((prev) => (prev ? { ...prev, note: event.target.value } : prev))
+                    }
+                    className="mb-3 w-full resize-y rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveGoalDetails}
+                      disabled={goalDetailsSaving}
+                      className="rounded-full bg-emerald-400 px-5 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      {goalDetailsSaving ? 'Сохраняем…' : 'Сохранить'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteGoalDetails}
+                      className="rounded-full border border-red-500/30 px-5 py-2 text-sm text-red-300 transition hover:bg-red-950/40"
+                    >
+                      Удалить цель
+                    </button>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+                  <div className="mb-2 flex items-center justify-between gap-2 text-xs text-emerald-100/70">
+                    <span>Текущий прогресс</span>
+                    <span>{Math.round(goalDetails.progressPercent ?? 0)}%</span>
+                  </div>
+                  <div className="h-3 w-full overflow-hidden rounded-full bg-emerald-950/70">
+                    <div
+                      className="h-full rounded-full bg-emerald-400 transition-all"
+                      style={{
+                        width: `${Math.max(0, Math.min(100, goalDetails.progressPercent ?? 0))}%`,
+                      }}
+                    />
+                  </div>
+                  <p className="mt-2 text-sm text-emerald-100/75">
+                    {formatMoney(goalDetails.currentAmount)} / {formatMoney(goalDetails.targetAmount)}
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-300/20 bg-[#040b0a]/90 p-4">
+                  <h3 className="mb-3 text-sm font-semibold text-emerald-50">Изменение суммы</h3>
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-[200px] flex-1">
+                      <label className="mb-1 block text-xs text-emerald-100/65">Сумма изменения</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={goalAdjustInput}
+                        onChange={(event) => setGoalAdjustInput(event.target.value)}
+                        placeholder="1000"
+                        className="w-full rounded-xl border border-emerald-300/30 bg-[#081311] px-3 py-2 text-sm text-emerald-50 outline-none focus:border-emerald-400/50"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustGoalAmount('plus')}
+                      disabled={goalAdjusting}
+                      className="rounded-full bg-emerald-400 px-4 py-2 text-sm font-semibold text-[#04231b] transition hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      {goalAdjusting ? '...' : '+ Добавить'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAdjustGoalAmount('minus')}
+                      disabled={goalAdjusting}
+                      className="rounded-full border border-emerald-300/35 px-4 py-2 text-sm text-emerald-100 transition hover:bg-emerald-400/10 disabled:opacity-50"
+                    >
+                      {goalAdjusting ? '...' : '- Убавить'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </section>
         ) : (
         <section className="rounded-3xl border border-emerald-300/20 bg-[#081311]/80 p-5 shadow-[0_0_45px_rgba(20,184,166,0.12)] backdrop-blur-xl">

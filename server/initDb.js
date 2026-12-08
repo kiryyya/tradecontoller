@@ -130,6 +130,22 @@ const seedEmotionAiContextQuery = `
   ON CONFLICT (id) DO NOTHING;
 `
 
+const createFinancialGoalsTableQuery = `
+  CREATE TABLE IF NOT EXISTS financial_goals (
+    id SERIAL PRIMARY KEY,
+    title TEXT NOT NULL,
+    target_amount NUMERIC(16, 2) NOT NULL CHECK (target_amount > 0),
+    current_amount NUMERIC(16, 2) NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  );
+`
+
+const createFinancialGoalsIndexQuery = `
+  CREATE INDEX IF NOT EXISTS financial_goals_updated_at_idx ON financial_goals (updated_at DESC);
+`
+
 async function initDb() {
   try {
     await pool.query(createUsersTableQuery)
@@ -150,6 +166,8 @@ async function initDb() {
     await pool.query(createEmotionDiaryEntriesIndexQuery)
     await pool.query(createEmotionAiContextTableQuery)
     await pool.query(seedEmotionAiContextQuery)
+    await pool.query(createFinancialGoalsTableQuery)
+    await pool.query(createFinancialGoalsIndexQuery)
     console.log('Database initialized: items table is ready.')
   } catch (error) {
     console.error('Failed to initialize database:', error)
